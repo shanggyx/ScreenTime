@@ -18,9 +18,11 @@ public class Journal {
     public readonly string Backup;
     int slot;
     bool dry;
-    public Journal(string path){
-        Dir=path;dry=Path.GetFileName(Dir)=="Smoke";
-        Backup=Path.GetFileName(path)=="Data"?Path.Combine(Path.GetDirectoryName(path),"Backups"):path+".bak";
+    readonly Action ensure;
+    public Journal(string path):this(path,null,null){}
+    internal Journal(string path,string backup,Action validate){
+        Dir=path;ensure=validate;dry=ensure==null && Path.GetFileName(Dir)=="Smoke";
+        Backup=backup??(Path.GetFileName(path)=="Data"?Path.Combine(Path.GetDirectoryName(path),"Backups"):path+".bak");
     }
     string FileFor(DateTime day){return Path.Combine(Dir,day.ToString("yyyy-MM-dd",CultureInfo.InvariantCulture)+".tsv");}
     string Slot(int i){return Path.Combine(Backup,"pending-"+i+".bin");}
@@ -36,6 +38,7 @@ public class Journal {
     }
     public void Checkpoint(Span s){
         if(dry||s==null)return;
+        if(ensure!=null)ensure();
         Directory.CreateDirectory(Backup);
         byte[] bytes=Encoding.UTF8.GetBytes(Line(s.A,s.B,s.Key)), tag=Hash(bytes);
         using(var stream=new FileStream(Slot(slot),FileMode.Create,FileAccess.Write,FileShare.Read)){
@@ -45,6 +48,7 @@ public class Journal {
     }
     public void Recover(){
         if(dry)return;
+        if(ensure!=null)ensure();
         Directory.CreateDirectory(Dir);Directory.CreateDirectory(Backup);
         Span latest=null;
         for(int i=0;i<2;i++){
@@ -86,6 +90,7 @@ public class Journal {
     }
     public void Save(Span s){
         if(dry)return;
+        if(ensure!=null)ensure();
         Directory.CreateDirectory(Dir);Directory.CreateDirectory(Backup);
         for(DateTime a=s.A;a<s.B;){
             DateTime b=Min(s.B,a.Date.AddDays(1));
@@ -208,7 +213,8 @@ public class Journal {
     }
 }
 public class Recorder {
-    public readonly Journal Log;
+    public Journal Log {get;private set;}
+    internal void UseJournal(Journal journal){Log=journal;}
     public Span Pending;
     public string Current;
     public bool Paused, Fault;
@@ -255,7 +261,7 @@ public sealed class Foreground:IDisposable {
     readonly EventProc callback;
     IntPtr hook;
     readonly Recorder rec;
-    public readonly Dictionary<string,string> Paths=new Dictionary<string,string>();
+    internal Action<string,string,IntPtr,uint> Observed;
     public bool Locked;
     public Foreground(Recorder r){
         rec=r; callback=delegate{Tick();};
@@ -269,7 +275,7 @@ public sealed class Foreground:IDisposable {
         if(desktop!=IntPtr.Zero)CloseDesktop(desktop);
         string key=null;
         if(!blocked&&!rec.Paused&&(rec.IdleSeconds==0||idle<rec.IdleSeconds)){
-            uint pid;GetWindowThreadProcessId(GetForegroundWindow(),out pid);
+            IntPtr window=GetForegroundWindow();uint pid;GetWindowThreadProcessId(window,out pid);
             IntPtr p=OpenProcess(0x1000,false,pid);
             if(p!=IntPtr.Zero){
                 try{
@@ -277,7 +283,8 @@ public sealed class Foreground:IDisposable {
                     if(QueryFullProcessImageName(p,0,buf,ref size)){
                         string path=buf.ToString();key=Path.GetFileNameWithoutExtension(path).ToLowerInvariant();
                         if(key=="lockapp"||key=="logonui"||key=="screensaver"||key=="scrnsave"||key=="dwm")key=null;
-                        if(!String.IsNullOrWhiteSpace(key))Paths[key]=path;else key=null;
+                        if(String.IsNullOrWhiteSpace(key))key=null;
+                        else if(Observed!=null){try{Observed(key,path,window,pid);}catch{}}
                     }
                 }finally{CloseHandle(p);}
             }

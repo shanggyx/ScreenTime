@@ -61,8 +61,8 @@ public partial class Desk {
         }).OrderByDescending(x=>x.Seconds).ThenBy(x=>x.Key);
     }
     // Search a read-only snapshot, without running recovery or touching the listener's cache.
-    static List<DayResult> SearchIndex(string data,DateTime until,CancellationToken cancel){
-        var log=new Journal(data);
+    static List<DayResult> SearchIndex(string data,DateTime until,CancellationToken cancel,string backup=null){
+        var log=new Journal(data,backup,null);
         var pending=log.Peek();
         var dates=log.Dates(new DateTime(1970,1,1),until).Concat(new[]{until.Date});
         if(pending!=null)dates=dates.Concat(new[]{pending.A.Date});
@@ -70,7 +70,7 @@ public partial class Desk {
         foreach(var day in dates.Distinct().OrderByDescending(d=>d)){
             cancel.ThrowIfCancellationRequested();
             if(day>=until)continue;
-            var rows=new Journal(data).Read(day,Journal.Min(day.AddDays(1),until),pending);
+            var rows=new Journal(data,backup,null).Read(day,Journal.Min(day.AddDays(1),until),pending);
             found.AddRange(DayResults(day,rows));
         }
         return found;
@@ -94,7 +94,7 @@ public partial class Desk {
         var token=new CancellationTokenSource();query=token;
         var stop=token.Token;
         var now=Clock;
-        string directory=rec.Log.Dir;
+        string directory=rec.Log.Dir,backup=rec.Log.Backup;
         RenderSearch();
         try{
             List<DayResult> items;
@@ -103,9 +103,9 @@ public partial class Desk {
             }else if(offline){
                 searchError="数据盘不可用，暂时无法搜索应用。";items=new List<DayResult>();
             }else if(qa && win==null){
-                items=SearchIndex(directory,now,stop);
+                items=SearchIndex(directory,now,stop,backup);
             }else{
-                items=await Task.Run(()=>SearchIndex(directory,now,stop),stop);
+                items=await Task.Run(()=>SearchIndex(directory,now,stop,backup),stop);
             }
             if(query==token)matches=items;
         }catch(OperationCanceledException){}
@@ -118,8 +118,13 @@ public partial class Desk {
     static bool ContainsText(string value,string needle){
         return value.IndexOf(needle,StringComparison.OrdinalIgnoreCase)>=0;
     }
-    void AddChoice(string title,string info,Action choose){
-        var row=Pair(Margin(Txt(title,14,Ink),0,0,12),Txt(info,12,Muted));
+    void AddChoice(string title,string info,Action choose,string app=null){
+        FrameworkElement label=Margin(Txt(title,14,Ink),0,0,12);
+        if(app!=null){
+            var entry=Cols(30,0);Put(entry,Badge(app,20),0);Put(entry,label,1);
+            label=entry;
+        }
+        var row=Pair(label,Txt(info,12,Muted));
         var item=Btn(row,()=>{HidePanel();choose();},"Transparent",Ink,37,10);
         item.HorizontalContentAlignment=H.Stretch;
         System.Windows.Automation.AutomationProperties.SetName(item,title+" "+info);
@@ -147,7 +152,7 @@ public partial class Desk {
                 if(!found)continue;
                 if(count==0)panelItems.Children.Add(Margin(Txt(demo?"示例记录":"应用记录",12,Muted),10,9,4,4));
                 var hit=match;
-                AddChoice(hit.Title,hit.DateText+"  ·  "+Dur(hit.Seconds),()=>ShowDay(hit.Day,hit.Key));
+                AddChoice(hit.Title,hit.DateText+"  ·  "+Dur(hit.Seconds),()=>ShowDay(hit.Day,hit.Key),hit.Key);
                 if(++count>=50){
                     panelItems.Children.Add(Margin(Note("已显示最近 50 项，可按应用名称或日期缩小范围。"),10,6));break;
                 }

@@ -59,7 +59,7 @@ public partial class Desk {
         if(page==0)Summary(results);
         if(page==1)Apps(results);
         if(page==2)Timeline(results);
-        exportButton.IsEnabled=Filtered().Any()&&!demo&&!customDirty;
+        exportButton.IsEnabled=Filtered().Any()&&!demo&&!customDirty&&!storageBusy;
         exportButton.Opacity=exportButton.IsEnabled?1:.45;
     }
     void AutoRefresh(int tick){

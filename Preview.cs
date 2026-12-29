@@ -39,9 +39,10 @@ public partial class Desk {
         }
         return list;
     }
-    void Snapshot(string name,int w,int h,double scale=1){
+    void Snapshot(string name,int w,int h,double scale=1,bool bottom=false){
         Refresh();
         frame.Measure(new Size(w,h));frame.Arrange(new Rect(0,0,w,h));frame.UpdateLayout();
+        if(bottom){scroller.ScrollToEnd();frame.UpdateLayout();}
         CheckFrameLayout();
         var bitmap=new RenderTargetBitmap((int)Math.Round(w*scale),(int)Math.Round(h*scale),96*scale,96*scale,PixelFormats.Pbgra32);
         bitmap.Render(frame);var png=new PngBitmapEncoder();png.Frames.Add(BitmapFrame.Create(bitmap));
@@ -49,16 +50,38 @@ public partial class Desk {
     }
     static void Assert(bool ok,string msg){if(!ok)throw new Exception(msg);}
     void Test(string[] args){
+        if(args.Contains("--icon-tests")){TestIcons(args.Contains("--require-icon-pair"));return;}
+        if(args.Contains("--reopen-icons")){ReopenIcons();return;}
+        if(args.Contains("--storage-interrupt")){InterruptStorage();return;}
+        if(args.Contains("--storage-reopen")){ReopenStorage();return;}
+        if(args.Contains("--storage-tests")){TestStorage();return;}
         if(args.Contains("--verify-manifest")){TestRemoteInput();return;}
         if(args.Contains("--verify-release")){
             var doc=RemoteUpdate.Check();
             Assert(doc.version==version && doc.Entry().version==version,"remote latest version");
             RemoteUpdate.VerifyPayload(doc,File.ReadAllBytes(Path.Combine(AppDomain.CurrentDomain.BaseDirectory,"app.st")));
+            if(args.Contains("--custom-storage")){
+                Assert(locations.Marks.All(m=>m!="") && locations.Commits.Length==1 && !File.Exists(storage.Default.Package),
+                    "lost migration or used legacy cache");
+                RemoteUpdate.VerifyPayload(doc,File.ReadAllBytes(CachedPackage));
+            }
             File.WriteAllText(Path.Combine(home,"live-release.txt"),doc.version+" "+doc.sha256);return;
         }
         if(args.Contains("--seed")){
+            bool customStorage=args.Contains("--custom-storage");
+            if(customStorage)Assert(qa && win==null && locations.Commits.Length==0 &&
+                !Directory.EnumerateFileSystemEntries(locations.Data).Any() &&
+                !Directory.EnumerateFileSystemEntries(locations.Backups).Any() && !File.Exists(Config) &&
+                !File.Exists(SchedulePath) && !Directory.Exists(Path.Combine(home,"Exports")) &&
+                !Directory.Exists(locations.Folders[2]),"expected empty custom fixture");
             rec.IdleSeconds=180;rec.Paused=true;SaveConfig();
             rec.Log.Save(new Span(new DateTime(2026,1,1,1,0,0),new DateTime(2026,1,1,1,10,0),"test"));
+            if(customStorage){
+                var target=new[]{"HistoryStore","RecoveryStore","UpdateStore"}.Select(n=>Path.Combine(home,n)).ToArray();
+                var job=new StorageMove(storage,locations,target,DateTime.UtcNow);
+                job.Prepare(System.Threading.CancellationToken.None,null);job.Commit();
+                Assert(job.Finish()==0 && !File.Exists(storage.Default.Package),"test setup migration");
+            }
             File.WriteAllText(Path.Combine(home,"seed.txt"),version);return;
         }
         if(args.Contains("--restarted")){

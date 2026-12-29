@@ -81,7 +81,7 @@ public partial class Desk {
             updateAction=AccentButton("检查更新",CheckUpdate);
         }
         stack.Children.Add(Margin(Note(message,shade),0,6,16));
-        Put(grid,stack,1);updateAction.IsEnabled=!updating&&!checking;Put(grid,updateAction,2);
+        Put(grid,stack,1);updateAction.IsEnabled=!updating&&!checking&&!storageBusy;Put(grid,updateAction,2);
         return Box(grid,White,14,22);
     }
     void OpenRecorder(){
@@ -96,7 +96,7 @@ public partial class Desk {
         foreach(int value in new[]{60,180,300,600,900,0}){
             int i=value;bool on=rec.IdleSeconds==i;
             var button=Btn(i==0?"不排除":i/60+" 分钟",()=>{
-                if(browsing)return;
+                if(browsing||storageBusy||offline)return;
                 rec.IdleSeconds=i;SaveConfig();Refresh(false);
             },on?White:"Transparent",on?Accent:"#55565C",32,13);
             if(on){
@@ -138,30 +138,45 @@ public partial class Desk {
         var panel=Stack();
         var arrow=Stack(true);arrow.Children.Add(Strong(pathsVisible?"收起路径":"查看路径",13,Secondary));
         arrow.Children.Add(Margin(Icon(pathsVisible?"M6 15L12 9L18 15":"M6 9L12 15L18 9",Secondary,17),5));
-        var show=Btn(arrow,()=>{pathsVisible=!pathsVisible;Refresh(false);
-            if(pathsVisible && !qa)root.Dispatcher.BeginInvoke(new Action(()=>scroller.ScrollToEnd()),DispatcherPriority.Loaded);
-        },"Transparent",Ink,30,6);
-        panel.Children.Add(Pair(SettingTitle(StorageIcon,"数据与隐私"),show));
+        var tools=Stack(true);
+        if(movePaths==null && !storageBusy){
+            tools.Children.Add(Btn(arrow,()=>{pathsVisible=!pathsVisible;RefreshStorage(pathsVisible);},"Transparent",Ink,30,6));
+            if(!browsing && mapReadable){
+                var change=Btn("更改位置",EditStorage,Pale,Accent,32,13);
+                change.FontWeight=FontWeights.SemiBold;
+                tools.Children.Add(Margin(change,10));
+            }
+        }
+        panel.Children.Add(Pair(SettingTitle(StorageIcon,"数据与隐私"),tools));
         var meta=Stack(true);
         var dot=Box(null,Green,4,0,false);dot.Height=dot.Width=7;
         meta.Children.Add(Margin(dot,0,0,8));meta.Children.Add(Strong("仅保存在本机",14,Green));
         meta.Children.Add(Margin(Txt("活动时约每秒保存一次恢复点",13,Secondary),14));
         panel.Children.Add(Margin(meta,0,13,0,5));
-        panel.Children.Add(Note("记录前台进程名和起止时间，不保存窗口标题、网址或输入内容。"));
-        if(pathsVisible){
-            var folder=qa?home:FilePath.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),"ScreenTime");
-            var list=Stack();list.Children.Add(PathLine("使用记录",rec.Log.Dir));
-            list.Children.Add(PathLine("恢复与备份",rec.Log.Backup));
-            list.Children.Add(PathLine("增量包缓存",FilePath.Combine(folder,@"Updates\latest.st")));
-            list.Children.Add(PathLine("GitHub 更新源",RemoteUpdate.Source));
-            var paths=Box(list,Bg,9,0,false);paths.Padding=new Thickness(16,4,16,13);
-            panel.Children.Add(Margin(paths,0,15));
+        panel.Children.Add(Note("记录进程名和起止时间，在本机缓存应用图标。不保存程序路径、窗口标题、网址或输入内容。"));
+        if(storageBusy)panel.Children.Add(Margin(StorageProgress(),0,16));
+        else if(movePaths!=null)panel.Children.Add(Margin(StorageEditor(),0,16));
+        else{
+            if(moveNotice!="")panel.Children.Add(Margin(Note(moveNotice,moveError?Accent:Green),0,10));
+            if(pathsVisible && mapReadable){
+                var list=Stack();list.Children.Add(PathLine("使用记录",locations.Data));
+                list.Children.Add(PathLine("恢复与备份",locations.Backups));
+                list.Children.Add(PathLine("增量包缓存",CachedPackage));
+                list.Children.Add(PathLine("GitHub 更新源",RemoteUpdate.Source));
+                var paths=Box(list,Bg,9,0,false);paths.Padding=new Thickness(16,4,16,13);
+                panel.Children.Add(Margin(paths,0,15));
+                if(browsing)panel.Children.Add(Margin(Pair(Note("请在托盘主程序中更改存储位置。"),Btn("打开主程序",OpenRecorder,White,Ink,32,12,true)),0,12));
+                else panel.Children.Add(Margin(Note(QuotaHint(),Secondary),0,12));
+            }
+            if(!mapReadable)panel.Children.Add(Margin(Note("无法读取本机存储配置，未创建新的数据目录。请检查安装目录和登录账户。",Accent),0,8));
         }
         return Box(panel,White,14,22);
     }
     void Settings(StackPanel body){
-        body.Children.Add(VersionPanel());
-        body.Children.Add(Margin(RecordingCard(),0,15));
+        var versionPanel=VersionPanel();versionPanel.IsEnabled=!storageBusy;
+        var recording=RecordingCard();recording.IsEnabled=!storageBusy;
+        body.Children.Add(versionPanel);
+        body.Children.Add(Margin(recording,0,15));
         body.Children.Add(Margin(LocalCard(),0,15));
     }
 }

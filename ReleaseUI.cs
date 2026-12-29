@@ -14,9 +14,8 @@ public partial class Desk {
     DateTime nextCheck=DateTime.MinValue;
     Manifest offer;
     bool Online {get{return !qa || qaScenario=="online";}}
-    string SchedulePath {get{return Path.Combine(home,"update-preferences.txt");}}
-    string CachedPackage {get{return Path.Combine(qa?home:Path.Combine(
-        Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),"ScreenTime"),"Updates","latest.st");}}
+    string SchedulePath {get{return Path.Combine(Profile,"update-preferences.txt");}}
+    string CachedPackage {get{return locations.Package;}}
     void LoadSchedule(){
         try{
             if(!File.Exists(SchedulePath))return;
@@ -30,26 +29,27 @@ public partial class Desk {
         }catch{autoCheck=false;}
     }
     bool SaveSchedule(){
-        if(offline)return false;
+        if(offline||storageBusy||browsing)return false;
         try{
-            File.WriteAllLines(SchedulePath,new[]{autoCheck?"enabled":"manual",nextCheck.Ticks.ToString()});
+            locations.Require(0);File.WriteAllLines(SchedulePath,new[]{autoCheck?"enabled":"manual",nextCheck.Ticks.ToString()});
             return true;
         }catch{return false;}
     }
     void ToggleSchedule(){
-        if(browsing)return;
+        if(browsing||storageBusy)return;
         autoCheck=!autoCheck;
         if(!SaveSchedule()){autoCheck=!autoCheck;notice="检查偏好未能保存，请检查数据盘。";}
         Refresh(false);
     }
     void MaybeCheck(){
-        if(qa||browsing||!autoCheck||offline||quitting||checking||updating||DateTime.UtcNow<nextCheck)return;
+        if(qa||browsing||!autoCheck||offline||quitting||checking||updating||storageBusy||DateTime.UtcNow<nextCheck)return;
         CheckUpdate();
     }
     void RedrawVersions(){
         if(!quitting){if(page>=3)Refresh(false);else UpdateToolbar();}
     }
     static string UpdateError(Exception ex,bool install){
+        if(ex is MoveProblem)return "增量包缓存不可用，请检查原磁盘和目录权限。记录位置不会改变。";
         if(ex is WebException)return "无法从 GitHub 获取更新，请检查网络后重试。";
         if(ex is NotSupportedException)return "启动器需要升级，请从 GitHub Releases 下载完整安装包。";
         if(ex is InvalidDataException || ex is System.Security.Cryptography.CryptographicException)return "签名或完整性校验失败，已保留当前版本。";
@@ -57,7 +57,7 @@ public partial class Desk {
         return install?"更新未能完成，请检查磁盘和网络后重试。":"未能完成 GitHub 检查，请稍后重试。";
     }
     async void CheckUpdate(){
-        if(checking||updating)return;
+        if(checking||updating||storageBusy)return;
         checking=true;offer=null;available="";checkedAt="";update="";
         RedrawVersions();
         try{
@@ -80,19 +80,32 @@ public partial class Desk {
         }
     }
     async void InstallUpdate(){
-        if(checking||updating||browsing||available=="")return;
+        if(checking||updating||browsing||storageBusy||available=="")return;
         string expected=available;
         int origin=page;
         updating=true;RedrawVersions();
         try{
+            bool applied=false;
             if(Online){
                 var chosen=offer;
                 if(chosen==null||chosen.version!=expected)throw new InvalidOperationException();
+                if(!mapReadable||!storage.Read().Same(locations))throw new MoveProblem("缓存配置不可用。");
                 string path=CachedPackage;
-                await Task.Run(()=>RemoteUpdate.Stage(chosen,version,path));
+                var target=locations.Copy();
+                bool custom=target.Marks[2]!="";
+                await Task.Run(()=>{
+                    target.Validate(2);
+                    RemoteUpdate.Stage(chosen,version,path,custom?(Action)(()=>target.Validate(2)):null);
+                    if(custom){
+                        target.Validate(2);
+                        RemoteUpdate.ApplyCached(chosen,version,path,AppDomain.CurrentDomain.BaseDirectory);
+                    }
+                });
+                applied=custom;
             }else if(check(false)!="+"+expected)throw new InvalidOperationException();
-            // The launcher independently verifies the freshly downloaded package.
-            string result=check(true);
+            // Older launchers only know the default cache. A custom cache is
+            // authenticated by the same embedded key, then verified again at boot.
+            string result=applied?"OK":check(true);
             if(result!="OK"){update=result;return;}
             RequestReturn(expected,origin);
             reboot=true;

@@ -1,4 +1,4 @@
-﻿param([string]$Version="0.1.11",[string]$From="0.1.10",[string]$DataRoot="F:\UserData\ScreenTime")
+﻿param([switch]$RequireIconPair,[string]$Version="0.1.12",[string]$From="0.1.11",[string]$DataRoot="F:\UserData\ScreenTime")
 $ErrorActionPreference='Stop'
 $env:TMP=$env:TEMP=Join-Path $DataRoot 'Temp'
 $build=Join-Path $DataRoot Builds
@@ -39,6 +39,28 @@ Get-Content "$test\manifest-ok.txt"
 Invoke-QuietTest $exe '--qa'
 if((Get-Content "$test\tests-ok.txt") -ne $Version){throw "Stats failure"}
 Write-Output "Statistics and snapshots OK"
+$iconArgs=if($RequireIconPair){'--qa --icon-tests --require-icon-pair'}else{'--qa --icon-tests'}
+Invoke-QuietTest $exe $iconArgs
+Get-Content "$test\icons-ok.txt"
+Invoke-QuietTest $exe '--qa --reopen-icons'
+Get-Content "$test\icons-reopen.txt"
+$patchCheck=Join-Path $test 'PatchCheck'
+New-Item -ItemType Directory -Path $patchCheck | Out-Null
+Copy-Item "$build\$From\ScreenTime-Setup-$From.exe" "$patchCheck\setup.exe"
+Invoke-QuietTest "$patchCheck\setup.exe" '--qa'
+[IO.File]::WriteAllText("$patchCheck\from.txt",$From)
+$links=Join-Path $test 'TestLinks'
+New-Item -ItemType Directory -Path "$links\Physical" | Out-Null
+New-Item -ItemType Junction -Path "$links\Alias" -Target "$links\Physical" | Out-Null
+Invoke-QuietTest $exe '--qa --storage-tests'
+Get-Content "$test\storage-timing.txt"
+Get-Content "$test\storage-ok.txt"
+Invoke-QuietTest $exe '--qa --storage-interrupt'
+Invoke-QuietTest $exe '--qa --storage-reopen'
+Get-Content "$test\storage-reopen.txt"
+Invoke-QuietTest "$patchCheck\Installed\ScreenTime.exe" '--qa --seed'
+if((Get-Content "$patchCheck\Sandbox\seed.txt") -ne $Version){throw 'Custom cache restart failed'}
+Write-Output "Verified signed custom-cache patch on prior launcher"
 $full="$q\Full"
 New-Item -ItemType Directory -Path $full | Out-Null
 Copy-Item "$build\$Version\ScreenTime-Setup-$Version.exe" "$full\setup.exe"

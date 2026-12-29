@@ -17,7 +17,7 @@ namespace ScreenTime {
 public partial class Desk {
     static string Short(string k){
         switch(k){case "code":return "VS Code";case "msedge":return "Edge";case "chrome":return "Chrome";
-        case "screentime":return "拾时";case "daylog":return "拾光";case "windowsterminal":return "终端";default:return Name(k);}
+        case "screentime":return "拾时";case "daylog":return "拾光";case "explorer":return "资源管理器";case "windowsterminal":return "终端";default:return Name(k);}
     }
     class Stat {
         public string Key;public double Seconds;public int Count;
@@ -115,11 +115,21 @@ public partial class Desk {
         };
         Func<double,int> index=x=>(int)Math.Floor((x-left)*n/Math.Max(1,plot.ActualWidth-left-9));
         var tip=new ToolTip();plot.ToolTip=tip;ToolTipService.SetInitialShowDelay(plot,80);
+        int shown=-1;
         plot.MouseMove+=(o,e)=>{
             int i=Math.Min(n-1,Math.Max(index(e.GetPosition(plot).X),0));
-            string txt=TimeWindow.ClockSpan(edges[i],edges[i+1],true)+"   "+(sums[i]>=1?Dur(sums[i]):sums[i].ToString("0.###")+" 秒");
-            for(int k=0;k<parts.Count;k++)if(parts[k][i]>.000001)txt+="\n"+(k==5?"其他":Name(stats[k].Key))+"   "+Dur(parts[k][i]);
-            tip.Content=txt;
+            if(i==shown)return;
+            shown=i;
+            var details=Stack();
+            details.Children.Add(Txt(TimeWindow.ClockSpan(edges[i],edges[i+1],true)+"   "+(sums[i]>=1?Dur(sums[i]):sums[i].ToString("0.###")+" 秒"),13,Ink,true));
+            for(int k=0;k<parts.Count;k++)if(parts[k][i]>.000001){
+                var row=Cols(24,0,-1);
+                if(k!=5)Put(row,Badge(stats[k].Key,17),0);
+                Put(row,Margin(Txt(k==5?"其他":Name(stats[k].Key),13),0,0,16),1);
+                Put(row,Txt(Dur(parts[k][i]),12,Muted),2);
+                details.Children.Add(Margin(row,0,6));
+            }
+            tip.Content=details;
         };
         plot.Cursor=System.Windows.Input.Cursors.Hand;
         plot.MouseLeftButtonUp+=(o,e)=>{
@@ -163,37 +173,32 @@ public partial class Desk {
         }});
         var label=Stack();label.HorizontalAlignment=H.Center;label.VerticalAlignment=V.Center;
         var pct=Txt((stats[0].Seconds/total).ToString("0.#%"),23,Ink,true);pct.HorizontalAlignment=H.Center;
-        label.Children.Add(pct);var main=Txt(Short(stats[0].Key),12,Muted);main.MaxWidth=90;main.HorizontalAlignment=H.Center;label.Children.Add(main);
+        label.Children.Add(pct);
+        var leader=Stack(true);leader.HorizontalAlignment=H.Center;
+        var main=Txt(Short(stats[0].Key),12,Muted);main.MaxWidth=73;
+        leader.Children.Add(Margin(Badge(stats[0].Key,16),0,0,5));leader.Children.Add(main);
+        label.Children.Add(Margin(leader,0,4));
         donut.Children.Add(label);share.Children.Add(donut);
         for(int i=0;i<Math.Min(6,stats.Count);i+=2){
             var line=Cols(0,0);
             for(int j=i;j<Math.Min(i+2,stats.Count);j++){
                 string name=j==5?"其他":Short(stats[j].Key);
                 double val=j==5?stats.Skip(5).Sum(s=>s.Seconds):stats[j].Seconds;
-                var item=Cols(15,0,-1);var dot=Box(null,colors[j],5,0,false);dot.Width=dot.Height=9;dot.HorizontalAlignment=H.Left;
-                Put(item,dot,0);Put(item,Txt(name,12),1);Put(item,Margin(Txt((val/total).ToString("0%"),12,Muted),4,0,6),2);item.ToolTip=name+"   "+Dur(val);Put(line,item,j-i);
+                var item=Cols(13,j==5?1:20,0,-1);var dot=Box(null,colors[j],5,0,false);
+                dot.Width=dot.Height=8;dot.HorizontalAlignment=H.Left;dot.VerticalAlignment=V.Center;
+                Put(item,dot,0);
+                if(j!=5)Put(item,Badge(stats[j].Key,16),1);
+                Put(item,Txt(name,12),2);Put(item,Margin(Txt((val/total).ToString("0%"),12,Muted),4,0,6),3);
+                item.ToolTip=name+"   "+Dur(val);Put(line,item,j-i);
             }
             share.Children.Add(Margin(line,0,6,0,1));
         }
         Put(bottom,Box(share,White,14,19),2);body.Children.Add(Margin(bottom,0,16));
     }
-    Dictionary<string,ImageSource> images=new Dictionary<string,ImageSource>();
-    FrameworkElement Badge(string key,string color){
-        string file;ImageSource src;
-        if(!images.TryGetValue(key,out src)&&watch!=null&&watch.Paths.TryGetValue(key,out file)&&file.Length>2&&file[1]==':' && "CEFG".Contains(Char.ToUpperInvariant(file[0]))){
-            try{using(var icon=System.Drawing.Icon.ExtractAssociatedIcon(file)){
-                src=Imaging.CreateBitmapSourceFromHIcon(icon.Handle,Int32Rect.Empty,BitmapSizeOptions.FromEmptyOptions());src.Freeze();images[key]=src;
-            }}catch{}
-        }
-        if(src!=null)return new Image{Source=src,Width=25,Height=25,HorizontalAlignment=H.Left};
-        var letter=Txt(Name(key).Substring(0,1),14,color,true);letter.HorizontalAlignment=H.Center;
-        var badge=Box(letter,"#1D"+color.Substring(1),8,0,false);badge.Width=badge.Height=29;badge.HorizontalAlignment=H.Left;
-        return badge;
-    }
     FrameworkElement AppRow(Stat s,int i,double total,double max,bool full){
         var grid=full?Cols(38,0,100,134,78):Cols(38,0,0,122);
         string color=colors[Math.Min(i,5)];
-        Put(grid,Badge(s.Key,color),0);
+        Put(grid,Badge(s.Key),0);
         var stack=Stack();stack.Children.Add(Txt(Name(s.Key),13.5,Ink,true));
         var bar=new Grid{Height=5,Margin=new Thickness(0,7,0,0)};
         bar.Children.Add(Box(null,"#F1F0EF",3,0,false));
@@ -221,7 +226,9 @@ public partial class Desk {
     void Timeline(StackPanel body){
         var data=Filtered().Reverse().ToList();
         var list=Stack();
-        var top=Stack(true);top.Children.Add(Txt(filter==null?"全部活动":Name(filter),16,Ink,true));
+        var top=Stack(true);
+        if(filter!=null)top.Children.Add(Margin(Badge(filter,22),0,0,8));
+        top.Children.Add(Txt(filter==null?"全部活动":Name(filter),16,Ink,true));
         if(filter!=null)top.Children.Add(Margin(Btn("清除筛选  ×",()=>Navigate(2),Pale,Orange,28,9),14));
         list.Children.Add(Pair(top,Txt(data.Count+" 段  ·  "+Dur(data.Sum(s=>s.Seconds)),14,Muted)));
         if(data.Count==0)list.Children.Add(Margin(Txt("所选时段没有记录",14,Muted),0,20));
@@ -230,7 +237,7 @@ public partial class Desk {
             if(last!=s.A.Date){list.Children.Add(Margin(Txt(Date(s.A,"yyyy 年 M 月 d 日  ddd"),13,Muted,true),0,20,0,8));last=s.A.Date;}
             var line=Cols(s.A.Date==s.B.Date?175:229,40,0,-1);line.Height=46;
             Put(line,Txt(Date(s.A,"HH:mm:ss")+"   –   "+Date(s.B,s.A.Date==s.B.Date?"HH:mm:ss":"yyyy.MM.dd HH:mm:ss"),13,Muted),0);
-            Put(line,Badge(s.Key,Orange),1);
+            Put(line,Badge(s.Key),1);
             Put(line,Txt(Name(s.Key),14,Ink,true),2);
             Put(line,Txt(s.Seconds<1?"不足 1 秒":Dur(s.Seconds),13),3);
             list.Children.Add(Rule());list.Children.Add(line);

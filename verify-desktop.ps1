@@ -1,7 +1,9 @@
-﻿param([switch]$Online,[string]$Version="0.1.11",[string]$From="0.1.10",[string]$DataRoot="F:\UserData\ScreenTime")
+﻿param([switch]$Online,[switch]$CustomStorage,[string]$Version="0.1.12",[string]$From="0.1.11",[string]$DataRoot="F:\UserData\ScreenTime")
 $ErrorActionPreference='Stop'
 $env:TEMP=$env:TMP=Join-Path $DataRoot 'Temp'
-$base=Join-Path $DataRoot "QA\$Version-Desktop-$(Get-Date -Format 'HHmmss')"
+if($CustomStorage -and !$Online){throw 'Custom location validation uses the signed online manifest'}
+$kindName=if($CustomStorage){'Custom'}else{'Desktop'}
+$base=Join-Path $DataRoot "QA\$Version-$kindName-$(Get-Date -Format 'HHmmss')"
 $build=Join-Path $DataRoot 'Builds'
 New-Item -Path $base -ItemType Directory | Out-Null
 Write-Output $base
@@ -33,15 +35,18 @@ foreach($kind in $scenarios){
     Invoke-QuietValidation "$dir\setup.exe" '--qa'
     # Keep the real released payload for the buttons/online upgrade. Older
     # releases cannot send the return page, so test that contract separately.
-    $needsFixture=($kind -in 'buttons','online' -and [version]$From -lt [version]'0.1.5') -or
+    # A private lower-version build exercises the first release supporting
+    # custom storage. The default online scenario always tests the real prior version.
+    $needsFixture=$CustomStorage -or ($kind -in 'buttons','online' -and [version]$From -lt [version]'0.1.5') -or
                   ($kind -eq 'history' -and [version]$From -lt [version]'0.1.11')
     if($needsFixture){
         $fixture=Join-Path $dir 'fixture'
         & "$PSScriptRoot\build.ps1" -Version "$From.1" -DataRoot $DataRoot -StageDir $fixture
         Copy-Item -LiteralPath "$fixture\app.st" -Destination "$dir\Installed\app.st" -Force
     }
-    Invoke-QuietValidation "$dir\Installed\ScreenTime.exe" '--qa --seed'
-    New-Item -ItemType Directory -Path "$dir\Sandbox\Updates" | Out-Null
+    $flags=if($CustomStorage){' --custom-storage'}else{''}
+    Invoke-QuietValidation "$dir\Installed\ScreenTime.exe" ("--qa --seed"+$flags)
+    if(!$CustomStorage){New-Item -ItemType Directory -Path "$dir\Sandbox\Updates" | Out-Null}
     if(!$Online){Copy-Item -LiteralPath "$build\$Version\app.st" -Destination "$dir\Sandbox\Updates\latest.st"}
     # Reuse the exact stable launcher from the installed generation.
     if($kind -eq 'legacy' -and (Test-Path -LiteralPath "$build\0.1.2\ScreenTime.exe")){
@@ -65,7 +70,15 @@ foreach($kind in $scenarios){
     }
     if($Online){
         if((Get-FileHash "$dir\Installed\app.st").Hash -ne (Get-FileHash "$build\$Version\app.st").Hash){throw 'Remote bytes mismatch'}
-        Invoke-QuietValidation "$dir\Installed\ScreenTime.exe" '--qa --verify-release'
+        Invoke-QuietValidation "$dir\Installed\ScreenTime.exe" ("--qa --verify-release"+$flags)
+        if($CustomStorage){
+            if((Test-Path "$dir\Sandbox\Updates\latest.st") -or
+                (Get-FileHash "$dir\Sandbox\UpdateStore\latest.st").Hash -ne (Get-FileHash "$build\$Version\app.st").Hash -or
+                !(Test-Path "$dir\Sandbox\HistoryStore\2026-01-01.tsv") -or !(Test-Path "$dir\Sandbox\RecoveryStore\2026-01-01.tsv")){
+                throw 'Custom location check failed after restart'
+            }
+            Write-Output 'Custom locations, remote package and all records verified after restart'
+        }
         Get-Content "$dir\Sandbox\live-release.txt"
     }
 }

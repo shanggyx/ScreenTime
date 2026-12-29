@@ -127,13 +127,26 @@ public static class RemoteUpdate {
         System.Net.ServicePointManager.SecurityProtocol |= SecurityProtocolType.Tls12;
         return Read(Fetch(Source,131072));
     }
-    public static void Stage(Manifest offered,string current,string feed){
+    public static void Stage(Manifest offered,string current,string feed,Action checkFolder=null){
         if(Version.Parse(offered.version)<=Version.Parse(current))throw new InvalidOperationException();
         var confirmed=Check();
         if(confirmed.version!=offered.version || confirmed.signature!=offered.signature)throw new InvalidOperationException();
         var data=Fetch(Project+"download/v"+confirmed.version+"/"+confirmed.asset,confirmed.size);
+        if(checkFolder==null)Directory.CreateDirectory(Path.GetDirectoryName(feed));
+        else checkFolder();
+        WriteVerified(confirmed,data,feed);
+    }
+    internal static void ApplyCached(Manifest offered,string current,string feed,string program){
+        var confirmed=Read(Encoding.UTF8.GetBytes(new JavaScriptSerializer().Serialize(offered)));
+        if(Version.Parse(confirmed.version)<=Version.Parse(current))throw new InvalidOperationException();
+        if(new FileInfo(feed).Length!=confirmed.size)throw new InvalidDataException();
+        LocalFolders.Plain(feed);
+        string app=Path.Combine(program,"app.st");
+        LocalFolders.Plain(app);
+        WriteVerified(confirmed,File.ReadAllBytes(feed),app);
+    }
+    static void WriteVerified(Manifest confirmed,byte[] data,string feed){
         VerifyPayload(confirmed,data);
-        var dir=Path.GetDirectoryName(feed);Directory.CreateDirectory(dir);
         string tmp=feed+"."+Guid.NewGuid().ToString("N")+".new";
         try{
             using(var f=new FileStream(tmp,FileMode.CreateNew,FileAccess.Write,FileShare.None)){

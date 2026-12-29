@@ -103,14 +103,16 @@ class Setup {
                 dynamic shell=Activator.CreateInstance(Type.GetTypeFromProgID("WScript.Shell"));
                 dynamic link=shell.CreateShortcut(Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.Programs),"拾时 ScreenTime.lnk"));
                 link.TargetPath=exe;link.Arguments="--open";link.WorkingDirectory=root;link.Save();
-                string feed=Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),"ScreenTime","Updates");
-                Directory.CreateDirectory(feed);
-                string patch=Path.Combine(feed,"latest.st");
-                if(!File.Exists(patch))Package.Put(patch,data);
-                else{
-                    Version staged;
-                    try{Package.Check(File.ReadAllBytes(patch),out staged);}catch{staged=new Version(0,0);}
-                    if(staged<=v)Package.Put(patch,data);
+                if(!File.Exists(Path.Combine(root,"storage.local")) && !File.Exists(Path.Combine(root,"storage.recovery"))){
+                    string feed=Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),"ScreenTime","Updates");
+                    Directory.CreateDirectory(feed);
+                    string patch=Path.Combine(feed,"latest.st");
+                    if(!File.Exists(patch))Package.Put(patch,data);
+                    else{
+                        Version staged;
+                        try{Package.Check(File.ReadAllBytes(patch),out staged);}catch{staged=new Version(0,0);}
+                        if(staged<=v)Package.Put(patch,data);
+                    }
                 }
                 if(!silent)Process.Start(new ProcessStartInfo(exe,"--tray"){UseShellExecute=false,CreateNoWindow=true,WindowStyle=ProcessWindowStyle.Hidden});
             }
@@ -173,7 +175,7 @@ class Host {
             return 0;
         }catch(Exception ex){
             if(qa){try{File.WriteAllText(Path.Combine(home,"error.txt"),ex.ToString());}catch{}}
-            else try{if(Directory.Exists(home))File.WriteAllText(Path.Combine(home,"startup-error.log"),DateTime.Now+" "+ex.GetBaseException().Message);}catch{}
+            else try{if(Directory.Exists(home))File.WriteAllText(Path.Combine(home,"startup-error.log"),DateTime.Now+" "+ex.GetBaseException().GetType().Name);}catch{}
             return 1;
         }
     }

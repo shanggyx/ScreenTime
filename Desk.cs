@@ -73,7 +73,7 @@ public partial class Desk {
     static string[] pages={"使用概览","应用统计","活动时间线","设置","更新日志"};
     static Dictionary<string,string> names=new Dictionary<string,string>{
         {"screentime.stats","拾时统计窗口"},{"chatgpt","ChatGPT"},{"msedge","Microsoft Edge"},{"chrome","Google Chrome"},{"code","Visual Studio Code"},{"explorer","文件资源管理器"},
-        {"wechat","微信"},{"weixin","微信"},{"windowsterminal","Windows Terminal"},{"winword","Microsoft Word"},
+        {"wechat","微信"},{"weixin","微信"},{"clash-verge","Clash Verge"},{"clash-verge-rev","Clash Verge Rev"},{"windowsterminal","Windows Terminal"},{"winword","Microsoft Word"},
         {"excel","Microsoft Excel"},{"powerpnt","PowerPoint"},{"devenv","Visual Studio"},{"screentime","拾时 ScreenTime"},
         {"daylog","拾光 Daylog"},{"codex","Codex"},{"firefox","Firefox"},{"notepad","记事本"},{"applicationframehost","Windows 应用"},
         {"obsidian","Obsidian"},{"qq","QQ"},{"typora","Typora"},{"idea64","IntelliJ IDEA"},{"pycharm64","PyCharm"},
@@ -98,12 +98,18 @@ public partial class Desk {
     Grid root;
     ScrollViewer scroller;
     Func<bool,string> check;
-    string Config {get{return FilePath.Combine(home,"preferences.txt");}}
+    StorageCatalog storage;
+    StoreMap locations;
+    bool mapReadable;
+    string Profile {get{return locations.Profile(home);}}
+    string Config {get{return FilePath.Combine(Profile,"preferences.txt");}}
     void SaveConfig(){
-        try{File.WriteAllLines(Config,new[]{rec.IdleSeconds.ToString(),rec.Paused.ToString()});}
+        if(offline || storageBusy || browsing)return;
+        try{locations.Require(0);File.WriteAllLines(Config,new[]{rec.IdleSeconds.ToString(),rec.Paused.ToString()});}
         catch{notice="无法保存偏好，请检查数据盘。";}
     }
     void Pause(){
+        if(storageBusy || offline || browsing)return;
         HidePanel();rec.Paused=!rec.Paused;if(watch!=null)watch.Tick();SaveConfig();Refresh();
     }
     const string RunKey=@"Software\Microsoft\Windows\CurrentVersion\Run";
@@ -128,8 +134,12 @@ public partial class Desk {
     }
     void LoadStorage(){
         try{
+            mapReadable=false;locations=storage.Read();mapReadable=true;
+            locations.Validate(0);locations.Validate(1);
+            rec.UseJournal(locations.OpenJournal());
             if(!browsing)rec.Log.Recover();
-            else if(!Directory.Exists(home))throw new DirectoryNotFoundException();
+            else if(locations.Marks[0]=="" && locations.Marks[1]=="" && !Directory.Exists(home))
+                throw new DirectoryNotFoundException();
             rec.Paused=false;
             if(File.Exists(Config)){
                 var v=File.ReadAllLines(Config);int n;
@@ -138,9 +148,16 @@ public partial class Desk {
             }
             LoadSchedule();offline=false;
         }catch{offline=true;rec.Paused=true;}
+        pictures.Resume(offline?null:locations);
     }
     void Init(){
-        rec=new Recorder(new Journal(FilePath.Combine(home,"Data")));
+        pictures=new ApplicationIcons(Dispatcher.CurrentDispatcher,!qa,!browsing&&!qa);
+        string host=qa?FilePath.Combine(home,"TestHost"):AppDomain.CurrentDomain.BaseDirectory;
+        if(qa)Directory.CreateDirectory(host);
+        string cache=FilePath.Combine(qa?home:FilePath.Combine(
+            Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),"ScreenTime"),"Updates");
+        storage=new StorageCatalog(home,host,cache);locations=storage.Default.Copy();
+        rec=new Recorder(locations.OpenJournal());
         LoadStorage();
         root=Cols(SidebarWidth,0);root.Background=C(Bg);
         TextElementStyle(root);
@@ -187,25 +204,41 @@ public partial class Desk {
         var timer=new DispatcherTimer{Interval=TimeSpan.FromSeconds(1)};
         int n=0;
         timer.Tick+=delegate{
-            if(d.offline && n%10==0){d.LoadStorage();if(!d.offline)d.Refresh();}
+            if(n%2==0)d.SyncReader();
             d.AutoRefresh(++n);
         };
         d.Refresh();timer.Start();
         try{app.Run(d.win);}finally{timer.Stop();}
     }
+    void SyncReader(){
+        try{
+            if(!offline && locations.Same(storage.Read())){locations.RequireRecords();return;}
+        }catch{}
+        bool wasOffline=offline;
+        HidePanel();LoadStorage();
+        if(!offline || !wasOffline)Refresh(false);
+    }
     void Live(EventWaitHandle signal,bool hidden){
         var app=new Application{ShutdownMode=ShutdownMode.OnExplicitShutdown};
         win=CreateWindow();
         if(qa && qaScenario!=null)ObserveFirstDisplay();
-        win.Closing+=(o,e)=>{if(!quitting){e.Cancel=true;win.Hide();}};
+        win.Closing+=(o,e)=>{
+            if(quitting)return;
+            e.Cancel=true;win.Hide();
+            if(pathsVisible || movePaths!=null && !storageBusy){
+                pathsVisible=false;
+                if(!storageBusy){movePaths=null;plan=null;}
+                if(page==3)Refresh(false);
+            }
+        };
         tray=new Forms.NotifyIcon{Text=ProductName,Icon=System.Drawing.Icon.ExtractAssociatedIcon(System.Diagnostics.Process.GetCurrentProcess().MainModule.FileName)};
         tray.DoubleClick+=OpenFromTray;
         var menu=new Forms.ContextMenuStrip();
         menu.Items.Add("打开拾时",null,OpenFromTray);
         var pause=menu.Items.Add("暂停记录",null,delegate{Pause();});
-        menu.Opening+=delegate{pause.Text=rec.Paused?"继续记录":"暂停记录";pause.Enabled=!offline;};
+        menu.Opening+=delegate{pause.Text=rec.Paused?"继续记录":"暂停记录";pause.Enabled=!offline&&!storageBusy;};
         menu.Items.Add("退出拾时",null,delegate{Quit();});tray.ContextMenuStrip=menu;tray.Visible=!qa;
-        if(!offline && qaScenario==null)watch=new Foreground(rec);
+        if(!offline && qaScenario==null)watch=new Foreground(rec){Observed=RememberIcon};
         SystemEvents.SessionSwitch+=Session;
         SystemEvents.PowerModeChanged+=Power;
         app.SessionEnding+=delegate{quitting=true;Stop();};
@@ -213,9 +246,10 @@ public partial class Desk {
         int n=0;
         timer.Tick+=delegate{
             if(!qa && signal.WaitOne(0))Open();
+            if(!qa && n%30==0)RecoverInterruptedMove();
             if(offline && n%10==0){
                 LoadStorage();
-                if(!offline){watch=new Foreground(rec);if(win.IsVisible)Refresh();}
+                if(!offline){watch=new Foreground(rec){Observed=RememberIcon};if(win.IsVisible)Refresh();}
             }
             if(watch!=null)watch.Tick();
             if(!qa)tray.Text=ProductName+" · "+Status();
@@ -269,7 +303,11 @@ public partial class Desk {
         rec.Sample(DateTime.Now,null,0,true);
         if(tray!=null){tray.Visible=false;tray.Dispose();tray=null;}
     }
-    void Quit(){if(updating&&!reboot)return;quitting=true;Stop();Application.Current.Shutdown();}
+    void Quit(){
+        if(updating&&!reboot)return;
+        if(storageBusy){quitAfterMove=true;CancelMove();return;}
+        quitting=true;Stop();Application.Current.Shutdown();
+    }
     void Navigate(int p){HidePanel();page=p;filter=null;limit=80;exported="";Refresh();}
     void Refresh(bool reset=true){
         double offset=reset||scroller==null?0:scroller.VerticalOffset;
@@ -280,7 +318,7 @@ public partial class Desk {
         var head=Header();
         DockPanel.SetDock(head,Dock.Top);main.Children.Add(head);
         var body=Stack();bodyPanel=body;FitToolbar();UpdateToolbar();
-        if(offline||rec.Fault)body.Children.Add(Margin(Txt("数据盘不可用，已暂停写入。请检查 "+home+" ，将自动重试。",14,Orange),0,0,0,14));
+        if(offline||rec.Fault)body.Children.Add(Margin(Txt("存储位置暂不可用，已暂停写入。请检查原磁盘和目录权限，拾时会自动重试。",14,Orange),0,0,0,14));
         if(demo)body.Children.Add(Margin(Pair(Txt("示例数据  ·  仅供预览，不写入使用记录",13,Orange),Btn("返回真实统计",()=>{demo=false;range=Period.Day;follow=true;Navigate(0);},Pale,Orange,26,10)),0,0,0,10));
         if(notice!="")body.Children.Add(Margin(Txt(notice,13,Orange),0,0,0,12));
         if(page==4)ReleaseHistory(body);
@@ -323,7 +361,7 @@ public partial class Desk {
         Put(action,KeysHint(browsing?"F5":"Ctrl + P"),2);
         var pause=Btn(action,()=>{if(browsing)Refresh(false);else Pause();},White,Ink,42,10,true);
         pause.HorizontalContentAlignment=H.Stretch;
-        pause.IsEnabled=browsing||!offline;
+        pause.IsEnabled=browsing||(!offline&&!storageBusy);
         System.Windows.Automation.AutomationProperties.SetName(pause,label);
         top.Children.Add(Margin(pause,0,0,0,18));
         for(int i=0;i<3;i++)top.Children.Add(Margin(NavItem(i),0,2,0,2));
@@ -344,7 +382,11 @@ public partial class Desk {
     }
     void Export(){
         try{
-            string dir=FilePath.Combine(home,"Exports");Directory.CreateDirectory(dir);
+            if(storageBusy||offline||File.Exists(storage.Transfer)||!storage.Read().Same(locations))throw new IOException();
+            locations.Require(0);
+            string dir=FilePath.Combine(Profile,"Exports");
+            if(Directory.Exists(dir))LocalFolders.Plain(dir);
+            Directory.CreateDirectory(dir);
             string output=FilePath.Combine(dir,Date(DateTime.Now,"yyyyMMdd-HHmmss-fff")+".csv");
             Journal.Export(output,Filtered());exported="已导出到 "+output;
         }catch{notice="导出失败，请检查数据盘空间及权限。";}

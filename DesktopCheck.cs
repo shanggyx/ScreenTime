@@ -26,7 +26,10 @@ class PrivateDesktopTest {
     static string folder,deskName,version;
     static void VerifyStart(string flag){
         string exe=Path.Combine(folder,"Installed",flag=="--verify-viewer"?"ScreenTime.Stats.exe":"ScreenTime.exe");
-        var si=new Startup{cb=Marshal.SizeOf(typeof(Startup)),desktop=deskName,flags=1,show=0};
+        // The manual button scenario starts with a normal window on the
+        // private desktop. Keep SW_HIDE for tray startup and restart checks.
+        short initial=(short)(flag=="--exercise-buttons"?1:0);
+        var si=new Startup{cb=Marshal.SizeOf(typeof(Startup)),desktop=deskName,flags=1,show=initial};
         ProcessInfo pi;
         if(!CreateProcess(exe,new StringBuilder("\""+exe+"\" --qa "+flag),IntPtr.Zero,IntPtr.Zero,false,0x08000000,IntPtr.Zero,
             Path.GetDirectoryName(exe),ref si,out pi))throw new Exception("launch "+Marshal.GetLastWin32Error());
