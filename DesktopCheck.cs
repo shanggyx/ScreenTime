@@ -50,11 +50,17 @@ class PrivateDesktopTest {
         try{
             if(desk==IntPtr.Zero)throw new Exception("private desktop unavailable: "+Marshal.GetLastWin32Error());
             Environment.SetEnvironmentVariable("SHISHI_TEST_DESKTOP",deskName);
+            Environment.SetEnvironmentVariable("SHISHI_TEST_HISTORY",args[2]=="history"?"1":null);
             originalTime=File.GetLastWriteTimeUtc(Path.Combine(folder,@"Installed\app.st")).Ticks;
             VerifyStart(legacy?"--upgrade":args[2]=="online"?"--exercise-online":"--exercise-buttons");
             string marker=Path.Combine(testpath,"visible-ok.txt");
             for(int i=0;i<220 && !File.Exists(marker)&&!File.Exists(Path.Combine(testpath,"error.txt"));i++)Thread.Sleep(80);
-            if(!File.Exists(marker)||File.ReadAllText(marker)!=version)throw new Exception("settings window not restored");
+            if(!File.Exists(marker)||File.ReadAllText(marker)!=version)throw new Exception("update window not restored");
+            string focus=File.ReadAllText(Path.Combine(testpath,"return-focus.txt"));
+            if(!focus.Contains("activateOnShow=True activated=True active=True nativeActive=True topmost=False"))
+                throw new Exception("return window did not activate normally");
+            if(args[2]=="history" && !focus.StartsWith("page=4 state=Maximized "))
+                throw new Exception("maximized release history was not restored");
             Thread.Sleep(600);
             VerifyStart("--verify-tray");
             string trayChecks=File.ReadAllText(Path.Combine(testpath,"tray-reopen.txt"));
@@ -75,7 +81,7 @@ class PrivateDesktopTest {
                 throw new Exception("Unexpected title or toolbar layout");
             string[] events=File.ReadAllLines(Path.Combine(testpath,"restart-events.txt"));
             if(!events[events.Length-1].Contains("tray")||!events[events.Length-1].Contains("visible=False"))throw new Exception("tray mode not checked");
-            File.WriteAllText(Path.Combine(testpath,"desktop-ok.txt"),"Isolated desktop passed. Return window visible on Settings. Verified both toolbars, drag region, hover colors, hand cursors and window controls. Tray startup remained hidden until requested. Maximized tray restores passed.");
+            File.WriteAllText(Path.Combine(testpath,"desktop-ok.txt"),"Isolated desktop passed. Manual update activated the return window without pinning it. Verified both toolbars, drag region, hover colors, hand cursors and window controls. Tray startup remained hidden until requested. Maximized tray restores passed.");
             return 0;
         }catch(Exception ex){
             File.WriteAllText(Path.Combine(testpath,"desktop-error.txt"),ex.ToString());return 1;

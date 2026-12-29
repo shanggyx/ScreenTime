@@ -1,4 +1,4 @@
-﻿param([switch]$Online,[string]$Version="0.1.10",[string]$From="0.1.9",[string]$DataRoot="F:\UserData\ScreenTime")
+﻿param([switch]$Online,[string]$Version="0.1.11",[string]$From="0.1.10",[string]$DataRoot="F:\UserData\ScreenTime")
 $ErrorActionPreference='Stop'
 $env:TEMP=$env:TMP=Join-Path $DataRoot 'Temp'
 $base=Join-Path $DataRoot "QA\$Version-Desktop-$(Get-Date -Format 'HHmmss')"
@@ -25,16 +25,19 @@ function Invoke-QuietValidation([string]$file,[string]$arguments){
 }
 $runner=Join-Path $base 'DesktopCheck.exe'
 Invoke-QuietValidation "$env:WINDIR\Microsoft.NET\Framework64\v4.0.30319\csc.exe" ('/nologo /codepage:65001 /platform:x64 /target:winexe /out:"'+$runner+'" "'+$PSScriptRoot+'\DesktopCheck.cs"')
-$scenarios=if($Online){@('online')}else{@('legacy','buttons')}
+$scenarios=if($Online){@('online')}else{@('legacy','buttons','history')}
 foreach($kind in $scenarios){
     $dir=Join-Path $base $kind
     New-Item -ItemType Directory -Path $dir | Out-Null
     Copy-Item -LiteralPath "$build\$From\ScreenTime-Setup-$From.exe" -Destination "$dir\setup.exe"
     Invoke-QuietValidation "$dir\setup.exe" '--qa'
-    # Starting with 0.1.5 the released build can exercise the whole update path.
-    if($kind -in 'buttons','online' -and [version]$From -lt [version]'0.1.5'){
+    # Keep the real released payload for the buttons/online upgrade. Older
+    # releases cannot send the return page, so test that contract separately.
+    $needsFixture=($kind -in 'buttons','online' -and [version]$From -lt [version]'0.1.5') -or
+                  ($kind -eq 'history' -and [version]$From -lt [version]'0.1.11')
+    if($needsFixture){
         $fixture=Join-Path $dir 'fixture'
-        & "$PSScriptRoot\build.ps1" -Version "$From.99" -DataRoot $DataRoot -StageDir $fixture
+        & "$PSScriptRoot\build.ps1" -Version "$From.1" -DataRoot $DataRoot -StageDir $fixture
         Copy-Item -LiteralPath "$fixture\app.st" -Destination "$dir\Installed\app.st" -Force
     }
     Invoke-QuietValidation "$dir\Installed\ScreenTime.exe" '--qa --seed'
@@ -47,16 +50,19 @@ foreach($kind in $scenarios){
     if([version]$From -ge [version]'0.1.5'){
         foreach($name in @('app.st','ScreenTime.exe','ScreenTime.Stats.exe')){
             if($kind -eq 'legacy' -and $name -eq 'ScreenTime.exe'){continue}
-            if((Get-FileHash "$dir\Installed\$name").Hash -ne (Get-FileHash "$build\$From\$name").Hash){throw "Source build mismatch for $name"}
+            $expected=if($needsFixture -and $name -eq 'app.st'){"$fixture\app.st"}else{"$build\$From\$name"}
+            if((Get-FileHash "$dir\Installed\$name").Hash -ne (Get-FileHash $expected).Hash){throw "Source build mismatch for $name"}
         }
     }
     Invoke-QuietValidation $runner ('"'+$dir+'" '+$Version+' '+$kind)
-    Get-Content "$dir\Sandbox\restart-events.txt","$dir\Sandbox\tray-reopen.txt"
+    Get-Content "$dir\Sandbox\restart-events.txt","$dir\Sandbox\return-focus.txt","$dir\Sandbox\tray-reopen.txt"
     Get-Content "$dir\Sandbox\desktop-ok.txt","$dir\Sandbox\toolbar-live.txt"
     Get-Content "$dir\Sandbox\window-title.txt","$dir\StatsValidation\window-title.txt"
     Get-Content "$dir\Sandbox\window-controls.txt","$dir\StatsValidation\window-controls.txt"
-    Get-Content "$dir\Sandbox\window-hover.txt" -TotalCount 6
-    Get-Content "$dir\StatsValidation\window-hover.txt" -TotalCount 6
+    if($kind -eq 'buttons' -or $Online){
+        Get-Content "$dir\Sandbox\window-hover.txt" -TotalCount 6
+        Get-Content "$dir\StatsValidation\window-hover.txt" -TotalCount 6
+    }
     if($Online){
         if((Get-FileHash "$dir\Installed\app.st").Hash -ne (Get-FileHash "$build\$Version\app.st").Hash){throw 'Remote bytes mismatch'}
         Invoke-QuietValidation "$dir\Installed\ScreenTime.exe" '--qa --verify-release'

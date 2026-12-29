@@ -53,6 +53,7 @@ public partial class Desk {
         try{Dispatcher.PushFrame(loop);}finally{t.Stop();}
         Assert(ready(),"window action failed: "+action);
     }
+    [DllImport("user32.dll")]static extern IntPtr GetActiveWindow();
     bool? firstShowActivated;
     bool receivedActivation;
     void ObserveFirstDisplay(){
@@ -67,6 +68,8 @@ public partial class Desk {
             closeButton.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
             WaitForState(()=>!win.IsVisible && !IsWindowVisible(handle),"hide maximized to tray");
             Assert(win.WindowState==WindowState.Maximized,"lost maximized state on hide");
+            RequestReturn(version,page);
+            Assert(Environment.GetEnvironmentVariable(ReturnKey)==null,"hidden update would steal focus");
             if(i==1)tray.ContextMenuStrip.Items[0].PerformClick();
             else OpenFromTray(tray,EventArgs.Empty);
             WaitForState(()=>win.IsVisible && IsWindowVisible(handle) && win.WindowState==WindowState.Maximized,"reopen maximized");
@@ -151,6 +154,10 @@ public partial class Desk {
         WaitForState(()=>win.WindowState==WindowState.Normal,"restore");
         minimizeButton.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
         WaitForState(()=>win.WindowState==WindowState.Minimized,"minimize");
+        if(!browsing){
+            RequestReturn(version,page);
+            Assert(Environment.GetEnvironmentVariable(ReturnKey)==null,"minimized update would steal focus");
+        }
         if(browsing)win.WindowState=WindowState.Normal;
         else OpenFromTray(tray,EventArgs.Empty);
         WaitForState(()=>win.WindowState==WindowState.Normal && win.IsVisible && IsWindowVisible(handle),"restore minimized");
@@ -200,7 +207,13 @@ public partial class Desk {
             CheckWindowControls();
         }else if(qaScenario=="buttons"){
             Assert(visible && !returning,"first window missing");
-            Navigate(3);
+            bool history=Environment.GetEnvironmentVariable("SHISHI_TEST_HISTORY")=="1";
+            Navigate(history?4:3);
+            if(history){
+                maximizeButton.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+                WaitForState(()=>win.WindowState==WindowState.Maximized,"maximize before install");
+                File.WriteAllText(FilePathFor("requested-view.txt"),"page=4 state=Maximized");
+            }
             Assert((string)updateAction.Content=="检查更新","initial action");
             updateAction.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
             Assert(available!="" && !reboot && (string)updateAction.Content=="安装 v"+available+" 并重启","manual check state");
@@ -209,13 +222,25 @@ public partial class Desk {
             Assert(reboot,"button did not request restart");
             return;
         }else{
-            Assert(qaScenario=="return" && visible && returning && page==3,"no visible settings after restart");
+            Assert(qaScenario=="return" && visible && returning,"missing interactive return window");
+            string requested=FilePathFor("requested-view.txt");
+            string expected=File.Exists(requested)?File.ReadAllText(requested):"page=3 state=Normal";
+            Assert("page="+page+" state="+win.WindowState==expected,"wrong return view, expected "+expected);
+            Assert(Environment.GetEnvironmentVariable(ReturnKey)==null,"return request was not consumed");
             Assert(update.Contains(version) && update.Contains("已重新启动"),"missing confirmation");
-            Assert(firstShowActivated==false && !receivedActivation,"return window took activation");
-            Assert(win.ShowActivated,"passive update display persisted after first show");
+            bool active=receivedActivation && win.IsActive && GetActiveWindow()==handle;
+            File.WriteAllText(FilePathFor("return-focus.txt"),"page="+page+" state="+win.WindowState+
+                " activateOnShow="+firstShowActivated+" activated="+receivedActivation+
+                " active="+win.IsActive+" nativeActive="+(GetActiveWindow()==handle)+" topmost="+win.Topmost);
+            Assert(firstShowActivated==true && win.ShowActivated && active,"manual restart did not activate the return window");
+            Assert(!win.Topmost,"update must not pin the window above other apps");
             Assert(rec.Paused && rec.IdleSeconds==180,"lost preferences");
             Assert(rec.Log.Read(new DateTime(2026,1,1),new DateTime(2026,1,2),null).Sum(s=>s.Seconds)==600,"lost data");
             TestLiveToolbar();
+            if(win.WindowState==WindowState.Maximized){
+                maximizeButton.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+                WaitForState(()=>win.WindowState==WindowState.Normal,"restore after maximized update");
+            }
             CheckWindowControls();
             File.WriteAllText(FilePathFor("visible-ok.txt"),version);
         }
@@ -241,6 +266,7 @@ public partial class Desk {
     void CheckOnlineUpgrade(){
         if(!qa||!OnTestDesktop())throw new Exception("Unexpected desktop");
         Navigate(4);
+        File.WriteAllText(FilePathFor("requested-view.txt"),"page=4 state=Normal");
         updateAction.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
         int ticks=0;bool requested=false;
         var timer=new DispatcherTimer{Interval=TimeSpan.FromMilliseconds(100)};
@@ -260,10 +286,18 @@ public partial class Desk {
     }
     void TestSettings(){
         var now=DateTime.UtcNow;
-        Assert(MatchReturn(version+"|"+now.Ticks,version,now),"request not recognized");
-        Assert(!MatchReturn(version+"|"+now.AddSeconds(-31).Ticks,version,now),"expired request");
-        Assert(!MatchReturn("0.0.0|"+now.Ticks,version,now),"unrelated target");
-        Assert(!MatchReturn("",version,now),"no request");
+        int origin;bool maximized;
+        Assert(MatchReturn(version+"|"+now.Ticks,version,now,out origin,out maximized) &&
+            origin==3 && !maximized,"legacy interactive request");
+        foreach(int source in new[]{3,4})foreach(bool max in new[]{false,true}){
+            string message=ReturnMessage(version,now,source,max);
+            Assert(MatchReturn(message,version,now,out origin,out maximized) &&
+                origin==source && maximized==max,"lost update page or size");
+        }
+        foreach(string invalid in new[]{"",version+"|"+now.AddSeconds(-31).Ticks,"0.0.0|"+now.Ticks,
+            version+"|"+now.AddSeconds(1).Ticks,version+"|"+now.Ticks+"|history",
+            version+"|"+now.Ticks+"|other|max",version+"|"+now.Ticks+"|history|hidden"})
+            Assert(!MatchReturn(invalid,version,now,out origin,out maximized),"invalid return request accepted");
         var realCheck=check;
         int applies=0;
         page=3;demo=false;simulatedStartup=true;rec.IdleSeconds=300;

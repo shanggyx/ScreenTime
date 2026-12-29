@@ -82,6 +82,7 @@ public partial class Desk {
     async void InstallUpdate(){
         if(checking||updating||browsing||available=="")return;
         string expected=available;
+        int origin=page;
         updating=true;RedrawVersions();
         try{
             if(Online){
@@ -93,7 +94,7 @@ public partial class Desk {
             // The launcher independently verifies the freshly downloaded package.
             string result=check(true);
             if(result!="OK"){update=result;return;}
-            if(win!=null && win.IsVisible)RequestReturn(expected);
+            RequestReturn(expected,origin);
             reboot=true;
             if(qa && win==null)return;
             Quit();

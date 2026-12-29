@@ -24,6 +24,7 @@ public partial class Desk {
     }
     void TestLiveToolbar(){
         if(!qa || !OnTestDesktop() || browsing)throw new Exception("non-test toolbar");
+        int originalPage=page;
         OpenSearch();
         searchField.Text="test.exe 2026-01";
         WaitForState(()=>query==null,"search in background");
@@ -31,7 +32,7 @@ public partial class Desk {
         ChooseResult();
         Assert(page==2 && filter=="test" && from==new DateTime(2026,1,1) && Filtered().Sum(s=>s.Seconds)==600,"open search result");
         backButton.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
-        Assert(page==3 && nextButton.IsEnabled,"return to settings");
+        Assert(page==originalPage && nextButton.IsEnabled,"return to update page");
         OpenSearch();HidePanel();
         Assert(query==null && choices.Count==0 && activePanel==PanelKind.None,"cancel search");
         File.WriteAllText(FilePathFor("toolbar-live.txt"),"Background search, process and date filter, result navigation, Back and cancellation passed.");

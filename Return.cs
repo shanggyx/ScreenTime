@@ -4,24 +4,35 @@ using System.Management;
 using System.Diagnostics;
 using System.Runtime.InteropServices;
 using System.Windows;
-using System.Windows.Interop;
-using System.Windows.Threading;
 
 namespace ScreenTime {
 public partial class Desk {
     const string ReturnKey="SHISHI_INTERACTIVE_UPDATE_V1";
-    bool returning;
-    // The stable launcher starts its replacement in tray mode. Only the process
-    // created by the user's Install button inherits this short-lived instruction.
-    static void RequestReturn(string target){
-        Environment.SetEnvironmentVariable(ReturnKey,target+"|"+DateTime.UtcNow.Ticks,EnvironmentVariableTarget.Process);
+    bool returning,returnMaximized;
+    // Only a confirmed install in a visible window should bring the new
+    // process forward. A background check, logon or hidden update stays silent.
+    static string ReturnMessage(string target,DateTime now,int origin,bool maximized){
+        return target+"|"+now.Ticks+"|"+(origin==4?"history":"settings")+"|"+(maximized?"max":"normal");
+    }
+    void RequestReturn(string target,int origin){
+        if(win==null || !win.IsVisible || win.WindowState==WindowState.Minimized)return;
+        var message=ReturnMessage(target,DateTime.UtcNow,origin,win.WindowState==WindowState.Maximized);
+        Environment.SetEnvironmentVariable(ReturnKey,message,EnvironmentVariableTarget.Process);
     }
     static bool Recent(long ticks,DateTime now){
         long age=now.Ticks-ticks;return age>=0 && age<TimeSpan.FromSeconds(30).Ticks;
     }
-    static bool MatchReturn(string value,string target,DateTime now){
+    static bool MatchReturn(string value,string target,DateTime now,out int origin,out bool maximized){
+        origin=3;maximized=false;
         var parts=(value??"").Split('|');long stamp;
-        return parts.Length==2 && parts[0]==target && long.TryParse(parts[1],out stamp) && Recent(stamp,now);
+        if((parts.Length!=2 && parts.Length!=4) || parts[0]!=target ||
+            !long.TryParse(parts[1],out stamp) || !Recent(stamp,now))return false;
+        // Through 0.1.10 only the target version and timestamp were passed.
+        if(parts.Length==2)return true;
+        if((parts[2]!="settings" && parts[2]!="history") || (parts[3]!="max" && parts[3]!="normal"))return false;
+        origin=parts[2]=="history"?4:3;
+        maximized=parts[3]=="max";
+        return true;
     }
     bool FromEarlierInstaller(){
         // Compatibility for this machine's already-running 0.1.3 installer:
@@ -47,26 +58,18 @@ public partial class Desk {
     void ReadReturn(bool fromTray){
         string intent=Environment.GetEnvironmentVariable(ReturnKey);
         if(intent!=null)Environment.SetEnvironmentVariable(ReturnKey,null,EnvironmentVariableTarget.Process);
-        returning=fromTray&&(MatchReturn(intent,version,DateTime.UtcNow) || FromEarlierInstaller());
+        if(!fromTray)return;
+        int origin;
+        returning=MatchReturn(intent,version,DateTime.UtcNow,out origin,out returnMaximized) || FromEarlierInstaller();
         if(!returning)return;
-        page=3;
+        page=origin;
         update="已更新至 v"+version+"，已重新启动。";
     }
     [DllImport("user32.dll")]static extern bool IsWindowVisible(IntPtr window);
     [DllImport("user32.dll")]static extern bool ShowWindow(IntPtr window,int cmd);
     void ShowRequestedWindow(){
-        Refresh();
-        if(!returning){win.Show();return;}
-        // Only the first display after an interactive update is passive.
-        // Close-to-tray reuses this Window, including its maximized state.
-        win.ShowActivated=false;
-        try{
-            win.Show();
-            // STARTF_USESHOWWINDOW=SW_HIDE on legacy launchers may swallow
-            // the first Show. Do not call Activate or force the foreground.
-            var handle=new WindowInteropHelper(win).Handle;
-            if(handle!=IntPtr.Zero && !IsWindowVisible(handle))ShowWindow(handle,4);
-        }finally{win.ShowActivated=true;}
+        if(returnMaximized)win.WindowState=WindowState.Maximized;
+        Open();
     }
 }
 }

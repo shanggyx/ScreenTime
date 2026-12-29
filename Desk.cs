@@ -249,13 +249,18 @@ public partial class Desk {
     void OpenFromTray(object sender,EventArgs args){Open();}
     void Open(){
         if(quitting)return;
+        if(qa && !OnTestDesktop())throw new Exception("Test window requires an isolated desktop");
         Refresh();
-        // A tray action or --open is an explicit request. WPF rejects Show()
-        // for a hidden maximized window if activation is still disabled.
+        // Tray, --open and confirmed update returns use the same activation path.
+        // A maximized WPF window must have ShowActivated enabled before Show().
         win.ShowActivated=true;
         if(!win.IsVisible)win.Show();
+        // The installed launcher passes SW_HIDE to restarted processes. If
+        // Windows consumed the first Show, SW_SHOW preserves the window state.
+        var handle=new WindowInteropHelper(win).Handle;
+        if(handle!=IntPtr.Zero && !IsWindowVisible(handle))ShowWindow(handle,5);
         if(win.WindowState==WindowState.Minimized)win.WindowState=WindowState.Normal;
-        win.Activate();
+        if(!win.IsActive)win.Activate();
     }
     void Stop(){
         SystemEvents.SessionSwitch-=Session;SystemEvents.PowerModeChanged-=Power;
