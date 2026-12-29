@@ -63,13 +63,19 @@ class PrivateDesktopTest {
                     throw new Exception("Missing tray restore tests for "+mode);
             }
             VerifyStart("--verify-viewer");
+            foreach(string dir in new[]{testpath,Path.Combine(folder,"StatsValidation")}){
+                int expected=dir==testpath?12:6;
+                if(File.ReadAllLines(Path.Combine(dir,"window-hover.txt")).Length!=expected ||
+                    !File.Exists(Path.Combine(dir,"hover-normal.png")) || !File.Exists(Path.Combine(dir,"hover-maximized.png")))
+                    throw new Exception("Missing caption hover checks");
+            }
             string caption="title=empty toolbar=61 controls=ok version="+version;
             if(File.ReadAllText(Path.Combine(testpath,"window-title.txt"))!=caption ||
                 File.ReadAllText(Path.Combine(folder,@"StatsValidation\window-title.txt"))!=caption)
                 throw new Exception("Unexpected title or toolbar layout");
             string[] events=File.ReadAllLines(Path.Combine(testpath,"restart-events.txt"));
             if(!events[events.Length-1].Contains("tray")||!events[events.Length-1].Contains("visible=False"))throw new Exception("tray mode not checked");
-            File.WriteAllText(Path.Combine(testpath,"desktop-ok.txt"),"Isolated desktop passed. Return window visible on Settings. Both integrated toolbars, drag region and controls verified. Tray startup remained hidden until requested. Maximized tray restores passed.");
+            File.WriteAllText(Path.Combine(testpath,"desktop-ok.txt"),"Isolated desktop passed. Return window visible on Settings. Verified both toolbars, drag region, hover colors, hand cursors and window controls. Tray startup remained hidden until requested. Maximized tray restores passed.");
             return 0;
         }catch(Exception ex){
             File.WriteAllText(Path.Combine(testpath,"desktop-error.txt"),ex.ToString());return 1;

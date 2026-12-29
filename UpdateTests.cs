@@ -7,6 +7,9 @@ using System.Text;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Interop;
+using System.Windows.Input;
+using System.Windows.Media;
+using System.Windows.Media.Imaging;
 using System.Windows.Threading;
 
 namespace ScreenTime {
@@ -74,10 +77,61 @@ public partial class Desk {
         Assert(win.IsVisible && win.WindowState==WindowState.Maximized,"opening visible window changed state");
         File.AppendAllText(FilePathFor("tray-reopen.txt"),qaScenario+": maximized close and reopen x3 (double-click handler, menu, double-click handler), visible reopen, same window and page passed."+Environment.NewLine);
     }
+    void CheckCaptionHover(bool maximized){
+        if(!qa || !OnTestDesktop())throw new Exception("Private desktop unavailable");
+        // Drive WPF's read-only hover property on the isolated copy, without
+        // moving the desktop pointer or sending any native input.
+        var field=typeof(UIElement).GetField("IsMouseOverPropertyKey",System.Reflection.BindingFlags.Static|System.Reflection.BindingFlags.NonPublic);
+        Assert(field!=null,"WPF hover property unavailable on test runtime");
+        var hover=(DependencyPropertyKey)field.GetValue(null);
+        var buttons=new[]{minimizeButton,maximizeButton,closeButton};
+        var report=FilePathFor("window-hover.txt");
+        var preview=new RenderTargetBitmap(488,64,120,120,PixelFormats.Pbgra32);
+        for(int i=0;i<=buttons.Length;i++){
+            if(i>0)buttons[i-1].ClearValue(hover);
+            if(i<buttons.Length)buttons[i].SetValue(hover,true);
+            win.UpdateLayout();
+            for(int j=0;j<buttons.Length;j++){
+                var b=buttons[j];
+                bool hot=i==j;
+                string label=System.Windows.Automation.AutomationProperties.GetName(b);
+                Assert((bool)b.GetValue(UIElement.IsMouseOverProperty)==hot,"hover state failed: "+label);
+                var surface=(Border)VisualTreeHelper.GetChild(b,0);
+                var shape=(System.Windows.Shapes.Path)b.Content;
+                var fill=((SolidColorBrush)surface.Background).Color;
+                var ink=((SolidColorBrush)shape.Stroke).Color;
+                var expected=hot?(Color)ColorConverter.ConvertFromString(j==2?"#E45642":"#E7E7E4"):Colors.Transparent;
+                var expectedInk=(Color)ColorConverter.ConvertFromString(hot?(j==2?"#FFFFFF":"#161713"):"#565854");
+                Assert(fill==expected && ink==expectedInk,label+" background "+fill+" icon "+ink);
+                if(!hot)continue;
+                double x=b.ActualWidth/2,y=b.ActualHeight/2;
+                foreach(var p in new[]{new Point(2,y),new Point(x,y),new Point(2*x-2,y),new Point(x,2),new Point(x,2*y-2)}){
+                    var hit=win.InputHitTest(b.TranslatePoint(p,win)) as UIElement;
+                    var cursor=new QueryCursorEventArgs(Mouse.PrimaryDevice,0){RoutedEvent=Mouse.QueryCursorEvent};
+                    Assert(hit!=null && (hit==b || b.IsAncestorOf(hit)),"button hit area: "+label);
+                    hit.RaiseEvent(cursor);
+                    Assert(cursor.Cursor==Cursors.Hand,"missing hand cursor: "+label);
+                }
+                File.AppendAllText(report,label+" "+fill+" "+ink+" hand"+Environment.NewLine);
+            }
+            if(i<buttons.Length){
+                var visual=new DrawingVisual();
+                using(var dc=visual.RenderOpen()){
+                    dc.DrawRectangle(Brushes.White,null,new Rect(i*130,0,131,52));
+                    dc.DrawRectangle(new VisualBrush(controlGroup),null,new Rect(8+i*130,8,114,34));
+                }
+                preview.Render(visual);
+            }
+        }
+        var png=new PngBitmapEncoder();
+        png.Frames.Add(BitmapFrame.Create(preview));
+        using(var file=File.Create(FilePathFor(maximized?"hover-maximized.png":"hover-normal.png")))png.Save(file);
+    }
     void CheckWindowControls(){
         if(!qa || !OnTestDesktop())throw new Exception("Private desktop unavailable");
         var handle=new WindowInteropHelper(win).Handle;
         var file=FilePathFor("window-controls.txt");
+        CheckCaptionHover(false);
         Assert(HitTestWindow(handle,frame,2,150)==10,"left resize edge unavailable");
         Assert(HitTestWindow(handle,frame,180,2)==12,"top resize edge unavailable");
         maximizeButton.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
@@ -91,6 +145,7 @@ public partial class Desk {
             Math.Abs(b.X-work.Right)<=2 && Math.Abs(b.Y-work.Bottom)<=2,"maximized content outside work area");
         Assert(System.Windows.Automation.AutomationProperties.GetName(maximizeButton)=="还原","wrong restore state");
         VerifyCaption();
+        CheckCaptionHover(true);
         if(!browsing)CheckTrayRestore(handle);
         maximizeButton.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
         WaitForState(()=>win.WindowState==WindowState.Normal,"restore");

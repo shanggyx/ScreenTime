@@ -2,6 +2,7 @@
 using System.Runtime.InteropServices;
 using System.Windows;
 using System.Windows.Interop;
+using System.Windows.Input;
 using System.Windows.Automation;
 using System.Windows.Controls;
 using System.Windows.Data;
@@ -15,16 +16,19 @@ namespace ScreenTime {
 public partial class Desk {
     const double SidebarWidth=218,TitleBarHeight=61,HeaderHeight=44,ResizeEdge=6;
     const string SidebarFill="#F5F5F3";
-    const string MinGlyph="M1 6H12V7H1Z";
-    const string MaxGlyph="M1.5 1.5H11.5V11.5H1.5Z";
-    const string RestoreGlyph="M1.5 4.5H8.5V11.5H1.5Z M4.5 4.5V1.5H11.5V8.5H8.5";
+    // Use a common 24-unit drawing grid and round line caps at every scale.
+    const string MinGlyph="M5 12H19";
+    const string MaxGlyph="M5 3H19A2 2 0 0 1 21 5V19A2 2 0 0 1 19 21H5A2 2 0 0 1 3 19V5A2 2 0 0 1 5 3Z";
+    const string RestoreGlyph="M4 8H14A2 2 0 0 1 16 10V20A2 2 0 0 1 14 22H4A2 2 0 0 1 2 20V10A2 2 0 0 1 4 8Z "+
+        "M8 4A2 2 0 0 1 10 2H20A2 2 0 0 1 22 4V14A2 2 0 0 1 20 16";
+    const string CloseGlyph="M6 6L18 18M6 18L18 6";
     Grid frame;
     Grid captionBar,headerBar;
     Button minimizeButton,maximizeButton,closeButton;
     Button[] navItems;
     Path maximizeShape;
 
-    static ControlTemplate WindowButtonTemplate(bool close){
+    static Style WindowButtonStyle(bool close){
         var border=new FrameworkElementFactory(typeof(Border));
         border.SetValue(Border.CornerRadiusProperty,new CornerRadius(8));
         border.SetValue(Border.BackgroundProperty,new TemplateBindingExtension(Control.BackgroundProperty));
@@ -32,13 +36,23 @@ public partial class Desk {
         body.SetValue(FrameworkElement.VerticalAlignmentProperty,V.Center);
         body.SetValue(FrameworkElement.HorizontalAlignmentProperty,H.Center);
         border.AppendChild(body);
-        var style=new ControlTemplate(typeof(Button)){VisualTree=border};
+        // Local button colors would take precedence over hover and press triggers.
+        var style=new Style(typeof(Button));
+        style.Setters.Add(new Setter(Control.TemplateProperty,new ControlTemplate(typeof(Button)){VisualTree=border}));
+        style.Setters.Add(new Setter(Control.BackgroundProperty,Brushes.Transparent));
+        style.Setters.Add(new Setter(Control.ForegroundProperty,C(ToolInk)));
+        style.Setters.Add(new Setter(FrameworkElement.CursorProperty,Cursors.Hand));
+        style.Setters.Add(new Setter(FrameworkElement.ForceCursorProperty,true));
         foreach(bool down in new[]{false,true}){
             var state=new Trigger{Property=down?System.Windows.Controls.Primitives.ButtonBase.IsPressedProperty:UIElement.IsMouseOverProperty,Value=true};
             state.Setters.Add(new Setter(Control.BackgroundProperty,C(close?(down?"#C42B1C":"#E45642"):(down?"#DDDEDF":"#E7E7E4"))));
-            if(close)state.Setters.Add(new Setter(Control.ForegroundProperty,Brushes.White));
+            state.Setters.Add(new Setter(Control.ForegroundProperty,close?Brushes.White:C("#161713")));
             style.Triggers.Add(state);
         }
+        var disabled=new Trigger{Property=UIElement.IsEnabledProperty,Value=false};
+        disabled.Setters.Add(new Setter(FrameworkElement.CursorProperty,Cursors.Arrow));
+        disabled.Setters.Add(new Setter(Control.BackgroundProperty,Brushes.Transparent));
+        style.Triggers.Add(disabled);
         return style;
     }
     static void SetControlName(Button b,string label){
@@ -46,15 +60,12 @@ public partial class Desk {
         AutomationProperties.SetName(b,label);
     }
     Button FrameButton(string label,string glyph,Action action,bool close=false){
-        var symbol=new Path{Data=Geometry.Parse(glyph),Width=13,Height=13,StrokeThickness=1.08,
-            Stretch=Stretch.None,SnapsToDevicePixels=true,IsHitTestVisible=false};
-        var button=new Button{Width=34,Height=28,Background=Brushes.Transparent,Foreground=C("#565854"),
-            Content=symbol,Template=WindowButtonTemplate(close),Focusable=false};
+        double scale=(glyph==MaxGlyph?13.0:16.0)/24;
+        var symbol=new Path{Data=Geometry.Parse(glyph),Width=24,Height=24,StrokeThickness=2,
+            StrokeStartLineCap=PenLineCap.Round,StrokeEndLineCap=PenLineCap.Round,StrokeLineJoin=PenLineJoin.Round,
+            Stretch=Stretch.None,LayoutTransform=new ScaleTransform(scale,scale),IsHitTestVisible=false};
+        var button=new Button{Width=34,Height=28,Content=symbol,Style=WindowButtonStyle(close),Focusable=false};
         symbol.SetBinding(Shape.StrokeProperty,new Binding("Foreground"){Source=button});
-        if(glyph==MinGlyph){
-            symbol.StrokeThickness=0;
-            symbol.SetBinding(Shape.FillProperty,new Binding("Foreground"){Source=button});
-        }
         SetControlName(button,label);
         button.Click+=delegate{if(win!=null)action();};
         WindowChrome.SetIsHitTestVisibleInChrome(button,true);
@@ -84,7 +95,7 @@ public partial class Desk {
             else SystemCommands.MaximizeWindow(win);
         });
         maximizeShape=(Path)maximizeButton.Content;
-        closeButton=FrameButton(browsing?"关闭":"关闭到托盘","M1.5 1.5L11.5 11.5 M1.5 11.5L11.5 1.5",()=>SystemCommands.CloseWindow(win),true);
+        closeButton=FrameButton(browsing?"关闭":"关闭到托盘",CloseGlyph,()=>SystemCommands.CloseWindow(win),true);
         controls.Children.Add(minimizeButton);controls.Children.Add(Margin(maximizeButton,3,0,3));controls.Children.Add(closeButton);
         var group=Box(controls,SidebarFill,11,2);group.BorderBrush=C("#EFEFEC");
         group.VerticalAlignment=V.Center;

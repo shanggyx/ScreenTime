@@ -43,9 +43,8 @@ public partial class Desk {
         tag.Padding=new Thickness(5,1,5,1);tag.VerticalAlignment=V.Center;return tag;
     }
     static Button Tool(object content,string label,Action action,double width,double height){
-        var b=Btn(content,action,"Transparent",ToolInk,(int)height,0);
-        b.Width=width;b.Template=WindowButtonTemplate(false);
-        b.VerticalAlignment=V.Center;
+        var b=new Button{Content=content,Width=width,Height=height,VerticalAlignment=V.Center,Style=WindowButtonStyle(false)};
+        b.Click+=delegate{action();};
         SetControlName(b,label);WindowChrome.SetIsHitTestVisibleInChrome(b,true);
         return b;
     }

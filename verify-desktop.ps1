@@ -1,4 +1,4 @@
-﻿param([switch]$Online,[string]$Version="0.1.9",[string]$From="0.1.8",[string]$DataRoot="F:\UserData\ScreenTime")
+﻿param([switch]$Online,[string]$Version="0.1.10",[string]$From="0.1.9",[string]$DataRoot="F:\UserData\ScreenTime")
 $ErrorActionPreference='Stop'
 $env:TEMP=$env:TMP=Join-Path $DataRoot 'Temp'
 $base=Join-Path $DataRoot "QA\$Version-Desktop-$(Get-Date -Format 'HHmmss')"
@@ -55,6 +55,8 @@ foreach($kind in $scenarios){
     Get-Content "$dir\Sandbox\desktop-ok.txt","$dir\Sandbox\toolbar-live.txt"
     Get-Content "$dir\Sandbox\window-title.txt","$dir\StatsValidation\window-title.txt"
     Get-Content "$dir\Sandbox\window-controls.txt","$dir\StatsValidation\window-controls.txt"
+    Get-Content "$dir\Sandbox\window-hover.txt" -TotalCount 6
+    Get-Content "$dir\StatsValidation\window-hover.txt" -TotalCount 6
     if($Online){
         if((Get-FileHash "$dir\Installed\app.st").Hash -ne (Get-FileHash "$build\$Version\app.st").Hash){throw 'Remote bytes mismatch'}
         Invoke-QuietValidation "$dir\Installed\ScreenTime.exe" '--qa --verify-release'
