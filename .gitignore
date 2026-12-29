@@ -1,0 +1,10 @@
+*
+!.gitignore
+!.gitattributes
+!/*.cs
+!/*.ps1
+!/README.md
+!/releases.json
+!/docs/
+!/docs/overview.png
+!/docs/changelog.png

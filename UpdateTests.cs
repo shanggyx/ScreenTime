@@ -1,0 +1,130 @@
+﻿using System;
+using System.Linq;
+using System.Diagnostics;
+using System.IO;
+using System.Runtime.InteropServices;
+using System.Text;
+using System.Windows;
+using System.Windows.Controls;
+using System.Windows.Interop;
+using System.Windows.Threading;
+
+namespace ScreenTime {
+public partial class Desk {
+    [DllImport("user32.dll")]static extern IntPtr GetThreadDesktop(uint id);
+    [DllImport("kernel32.dll")]static extern uint GetCurrentThreadId();
+    [DllImport("user32.dll",CharSet=CharSet.Unicode)]static extern bool GetUserObjectInformation(IntPtr h,int index,StringBuilder value,int count,out int needed);
+    static bool OnTestDesktop(){
+        var name=new StringBuilder(128);int size;
+        string expected=Environment.GetEnvironmentVariable("SHISHI_TEST_DESKTOP");
+        return expected!=null && expected.StartsWith("ScreenTimeValidation_") &&
+            GetUserObjectInformation(GetThreadDesktop(GetCurrentThreadId()),2,name,256,out size) && name.ToString()==expected;
+    }
+    string qaScenario;
+    void UpdateRehearsal(){
+        if(!qa || !OnTestDesktop())throw new Exception("Private desktop unavailable");
+        var proc=Process.GetCurrentProcess();
+        var handle=new WindowInteropHelper(win).Handle;
+        bool visible=handle!=IntPtr.Zero && IsWindowVisible(handle) && win.IsVisible;
+        var evidence=FilePathFor("restart-events.txt");
+        File.AppendAllText(evidence,DateTime.Now.ToString("O")+"  "+qaScenario+"  pid="+proc.Id+
+            "  version="+version+"  visible="+visible+"  page="+page+"  returned="+returning+"  "+update+Environment.NewLine);
+        if(qaScenario=="online"){Assert(visible,"initial upgrade window missing");CheckOnlineUpgrade();return;}
+        if(qaScenario=="tray"){
+            Assert(!visible && !returning,"background launch showed window");
+        }else if(qaScenario=="buttons"){
+            Assert(visible && !returning,"first window missing");
+            Navigate(3);
+            Assert((string)updateAction.Content=="检查更新","initial action");
+            updateAction.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            Assert(available!="" && !reboot && (string)updateAction.Content=="安装 v"+available+" 并重启","manual check state");
+            File.WriteAllText(FilePathFor("offered.txt"),available);
+            updateAction.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            Assert(reboot,"button did not request restart");
+            return;
+        }else{
+            Assert(qaScenario=="return" && visible && returning && page==3,"no visible settings after restart");
+            Assert(update.Contains(version) && update.Contains("已重新启动"),"missing confirmation");
+            Assert(!win.ShowActivated,"return window took activation");
+            Assert(rec.Paused && rec.IdleSeconds==180,"lost preferences");
+            Assert(rec.Log.Read(new DateTime(2026,1,1),new DateTime(2026,1,2),null).Sum(s=>s.Seconds)==600,"lost data");
+            File.WriteAllText(FilePathFor("visible-ok.txt"),version);
+        }
+        Quit();
+    }
+    string FilePathFor(string name){return Path.Combine(home,name);}
+    void TestRemoteInput(){
+        string directory=Path.Combine(home,"Updates");
+        var raw=File.ReadAllBytes(Path.Combine(directory,"latest.json"));
+        var manifest=RemoteUpdate.Read(raw);
+        var data=File.ReadAllBytes(Path.Combine(directory,"latest.st"));
+        Assert(manifest.version==version && manifest.Entry().version==version,"manifest version mismatch");
+        RemoteUpdate.VerifyPayload(manifest,data);
+        bool rejected=false;
+        try{RemoteUpdate.Read(Encoding.UTF8.GetBytes(Encoding.UTF8.GetString(raw).Replace(manifest.sha256,new string('1',64))));}
+        catch(InvalidDataException){rejected=true;}
+        Assert(rejected,"altered manifest accepted");
+        data[20]^=1;rejected=false;
+        try{RemoteUpdate.VerifyPayload(manifest,data);}catch(InvalidDataException){rejected=true;}
+        Assert(rejected,"altered payload accepted");
+        File.WriteAllText(FilePathFor("manifest-ok.txt"),"Manifest and package validated. Mutated manifest and payload both rejected.");
+    }
+    void CheckOnlineUpgrade(){
+        if(!qa||!OnTestDesktop())throw new Exception("Unexpected desktop");
+        Navigate(4);
+        updateAction.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        int ticks=0;bool requested=false;
+        var timer=new DispatcherTimer{Interval=TimeSpan.FromMilliseconds(100)};
+        timer.Tick+=delegate{
+            if(++ticks>850){timer.Stop();throw new Exception("Online timeout");}
+            if(checking||updating)return;
+            if(!requested){
+                Assert(offer!=null && available!="" && !reboot,"no remote offer "+update);
+                Assert(offer.Entry().version==available,"release notes");
+                Assert(!File.Exists(CachedPackage),"pre-existing cached package");
+                File.WriteAllText(FilePathFor("offered.txt"),available+" "+offer.sha256);
+                requested=true;
+                updateAction.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            }else if(!reboot){timer.Stop();throw new Exception("download failed "+update);}
+        };
+        timer.Start();
+    }
+    void TestSettings(){
+        var now=DateTime.UtcNow;
+        Assert(MatchReturn(version+"|"+now.Ticks,version,now),"request not recognized");
+        Assert(!MatchReturn(version+"|"+now.AddSeconds(-31).Ticks,version,now),"expired request");
+        Assert(!MatchReturn("0.0.0|"+now.Ticks,version,now),"unrelated target");
+        Assert(!MatchReturn("",version,now),"no request");
+        var realCheck=check;
+        int applies=0;
+        page=3;demo=false;simulatedStartup=true;rec.IdleSeconds=300;
+        available="";update="";checkedAt="";
+        Snapshot("settings",1152,810);
+        Snapshot("settings-wide",1536,800);
+        check=apply=>{if(apply)applies++;return "+0.1.6";};
+        updateAction.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        Assert(available=="0.1.6" && applies==0,"check alone applied the update");
+        Snapshot("settings-offer",1152,810);
+        check=apply=>{if(apply)applies++;return "+0.1.7";};
+        updateAction.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        Assert(applies==0 && !reboot && available=="" && update.Contains("变化"),"unconfirmed version installed");
+        check=apply=>"已是本机最新版本 "+version;
+        updateAction.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        Assert(checkedAt!="" && !reboot && update.Contains("最新版本"),"current version message");
+        Snapshot("settings-current",1152,810);
+        check=apply=>apply?"签名校验失败，已保留原版本。":"+0.1.6";
+        updateAction.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));updateAction.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        Assert(!updating&&!reboot && update.Contains("失败"),"failed update restarted app");
+        simulatedStartup=false;Snapshot("settings-error",870,650);
+        check=realCheck;simulatedStartup=true;update="已更新至 v"+version+"，已重新启动。";
+        pathsVisible=true;Snapshot("settings-expanded",1152,960);pathsVisible=false;
+        Snapshot("settings-return",1152,810);update="";
+        Assert(!autoCheck,"unexpected default poll");
+        Navigate(4);Snapshot("changelog",1152,925);
+        Snapshot("changelog-small",870,650);
+        ToggleSchedule();Assert(autoCheck,"schedule did not enable");ToggleSchedule();Assert(!autoCheck,"schedule did not disable");
+        Navigate(3);
+        File.WriteAllText(FilePathFor("settings-tests.txt"),"Check only, changed package, invalid signature, latest version, success feedback, return intent match/expiry passed.");
+    }
+}
+}
