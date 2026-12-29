@@ -56,14 +56,17 @@ public partial class Desk {
     [DllImport("user32.dll")]static extern bool ShowWindow(IntPtr window,int cmd);
     void ShowRequestedWindow(){
         Refresh();
-        if(returning)win.ShowActivated=false;
-        win.Show();
-        if(returning){
+        if(!returning){win.Show();return;}
+        // Only the first display after an interactive update is passive.
+        // Close-to-tray reuses this Window, including its maximized state.
+        win.ShowActivated=false;
+        try{
+            win.Show();
             // STARTF_USESHOWWINDOW=SW_HIDE on legacy launchers may swallow
             // the first Show. Do not call Activate or force the foreground.
             var handle=new WindowInteropHelper(win).Handle;
             if(handle!=IntPtr.Zero && !IsWindowVisible(handle))ShowWindow(handle,4);
-        }
+        }finally{win.ShowActivated=true;}
     }
 }
 }

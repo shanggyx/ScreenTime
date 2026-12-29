@@ -196,11 +196,12 @@ public partial class Desk {
     void Live(EventWaitHandle signal,bool hidden){
         var app=new Application{ShutdownMode=ShutdownMode.OnExplicitShutdown};
         win=CreateWindow();
+        if(qa && qaScenario!=null)ObserveFirstDisplay();
         win.Closing+=(o,e)=>{if(!quitting){e.Cancel=true;win.Hide();}};
         tray=new Forms.NotifyIcon{Text=ProductName,Icon=System.Drawing.Icon.ExtractAssociatedIcon(System.Diagnostics.Process.GetCurrentProcess().MainModule.FileName)};
-        tray.DoubleClick+=delegate{Open();};
+        tray.DoubleClick+=OpenFromTray;
         var menu=new Forms.ContextMenuStrip();
-        menu.Items.Add("打开拾时",null,delegate{Open();});
+        menu.Items.Add("打开拾时",null,OpenFromTray);
         var pause=menu.Items.Add("暂停记录",null,delegate{Pause();});
         menu.Opening+=delegate{pause.Text=rec.Paused?"继续记录":"暂停记录";pause.Enabled=!offline;};
         menu.Items.Add("退出拾时",null,delegate{Quit();});tray.ContextMenuStrip=menu;tray.Visible=!qa;
@@ -245,7 +246,17 @@ public partial class Desk {
     void Power(object sender,PowerModeChangedEventArgs e){
         if(e.Mode==PowerModes.Suspend)root.Dispatcher.BeginInvoke(new Action(()=>rec.Sample(DateTime.Now,null,0,true)));
     }
-    void Open(){Refresh();win.Show();if(win.WindowState==WindowState.Minimized)win.WindowState=WindowState.Normal;win.Activate();}
+    void OpenFromTray(object sender,EventArgs args){Open();}
+    void Open(){
+        if(quitting)return;
+        Refresh();
+        // A tray action or --open is an explicit request. WPF rejects Show()
+        // for a hidden maximized window if activation is still disabled.
+        win.ShowActivated=true;
+        if(!win.IsVisible)win.Show();
+        if(win.WindowState==WindowState.Minimized)win.WindowState=WindowState.Normal;
+        win.Activate();
+    }
     void Stop(){
         SystemEvents.SessionSwitch-=Session;SystemEvents.PowerModeChanged-=Power;
         if(watch!=null){watch.Dispose();watch=null;}

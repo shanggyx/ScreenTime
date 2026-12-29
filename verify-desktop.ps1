@@ -1,4 +1,4 @@
-﻿param([switch]$Online,[string]$Version="0.1.8",[string]$From="0.1.7",[string]$DataRoot="F:\UserData\ScreenTime")
+﻿param([switch]$Online,[string]$Version="0.1.9",[string]$From="0.1.8",[string]$DataRoot="F:\UserData\ScreenTime")
 $ErrorActionPreference='Stop'
 $env:TEMP=$env:TMP=Join-Path $DataRoot 'Temp'
 $base=Join-Path $DataRoot "QA\$Version-Desktop-$(Get-Date -Format 'HHmmss')"
@@ -51,7 +51,7 @@ foreach($kind in $scenarios){
         }
     }
     Invoke-QuietValidation $runner ('"'+$dir+'" '+$Version+' '+$kind)
-    Get-Content "$dir\Sandbox\restart-events.txt"
+    Get-Content "$dir\Sandbox\restart-events.txt","$dir\Sandbox\tray-reopen.txt"
     Get-Content "$dir\Sandbox\desktop-ok.txt","$dir\Sandbox\toolbar-live.txt"
     Get-Content "$dir\Sandbox\window-title.txt","$dir\StatsValidation\window-title.txt"
     Get-Content "$dir\Sandbox\window-controls.txt","$dir\StatsValidation\window-controls.txt"

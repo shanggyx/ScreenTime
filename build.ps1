@@ -1,4 +1,4 @@
-﻿param([string]$Version="0.1.8",[string]$DataRoot="F:\UserData\ScreenTime",[string]$StageDir="")
+﻿param([string]$Version="0.1.9",[string]$DataRoot="F:\UserData\ScreenTime",[string]$StageDir="")
 $ErrorActionPreference='Stop'
 $src=$PSScriptRoot
 $out=if($StageDir){$StageDir}else{Join-Path $DataRoot "Builds\$Version"}

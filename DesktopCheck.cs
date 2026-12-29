@@ -57,6 +57,11 @@ class PrivateDesktopTest {
             if(!File.Exists(marker)||File.ReadAllText(marker)!=version)throw new Exception("settings window not restored");
             Thread.Sleep(600);
             VerifyStart("--verify-tray");
+            string trayChecks=File.ReadAllText(Path.Combine(testpath,"tray-reopen.txt"));
+            foreach(string mode in new[]{"return","tray"}){
+                if(!trayChecks.Contains(mode+": maximized") || !trayChecks.Contains(mode+": minimized"))
+                    throw new Exception("Missing tray restore tests for "+mode);
+            }
             VerifyStart("--verify-viewer");
             string caption="title=empty toolbar=61 controls=ok version="+version;
             if(File.ReadAllText(Path.Combine(testpath,"window-title.txt"))!=caption ||
@@ -64,7 +69,7 @@ class PrivateDesktopTest {
                 throw new Exception("Unexpected title or toolbar layout");
             string[] events=File.ReadAllLines(Path.Combine(testpath,"restart-events.txt"));
             if(!events[events.Length-1].Contains("tray")||!events[events.Length-1].Contains("visible=False"))throw new Exception("tray mode not checked");
-            File.WriteAllText(Path.Combine(testpath,"desktop-ok.txt"),"Isolated desktop passed. Return window visible on Settings. Both integrated toolbars, drag region and controls verified. Tray startup remained hidden.");
+            File.WriteAllText(Path.Combine(testpath,"desktop-ok.txt"),"Isolated desktop passed. Return window visible on Settings. Both integrated toolbars, drag region and controls verified. Tray startup remained hidden until requested. Maximized tray restores passed.");
             return 0;
         }catch(Exception ex){
             File.WriteAllText(Path.Combine(testpath,"desktop-error.txt"),ex.ToString());return 1;

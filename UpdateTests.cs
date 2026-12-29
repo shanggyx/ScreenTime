@@ -50,6 +50,30 @@ public partial class Desk {
         try{Dispatcher.PushFrame(loop);}finally{t.Stop();}
         Assert(ready(),"window action failed: "+action);
     }
+    bool? firstShowActivated;
+    bool receivedActivation;
+    void ObserveFirstDisplay(){
+        if(!qa || !OnTestDesktop())throw new Exception("Private desktop unavailable");
+        win.SourceInitialized+=delegate{firstShowActivated=win.ShowActivated;};
+        win.Activated+=delegate{receivedActivation=true;};
+    }
+    void CheckTrayRestore(IntPtr handle){
+        if(!qa || browsing || !OnTestDesktop())throw new Exception("Private desktop unavailable");
+        int originalPage=page;
+        for(int i=0;i<3;i++){
+            closeButton.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            WaitForState(()=>!win.IsVisible && !IsWindowVisible(handle),"hide maximized to tray");
+            Assert(win.WindowState==WindowState.Maximized,"lost maximized state on hide");
+            if(i==1)tray.ContextMenuStrip.Items[0].PerformClick();
+            else OpenFromTray(tray,EventArgs.Empty);
+            WaitForState(()=>win.IsVisible && IsWindowVisible(handle) && win.WindowState==WindowState.Maximized,"reopen maximized");
+            Assert(new WindowInteropHelper(win).Handle==handle && win.ShowActivated && page==originalPage,"window replaced or page lost");
+            VerifyCaption();
+        }
+        Open();
+        Assert(win.IsVisible && win.WindowState==WindowState.Maximized,"opening visible window changed state");
+        File.AppendAllText(FilePathFor("tray-reopen.txt"),qaScenario+": maximized close and reopen x3 (double-click handler, menu, double-click handler), visible reopen, same window and page passed."+Environment.NewLine);
+    }
     void CheckWindowControls(){
         if(!qa || !OnTestDesktop())throw new Exception("Private desktop unavailable");
         var handle=new WindowInteropHelper(win).Handle;
@@ -67,17 +91,24 @@ public partial class Desk {
             Math.Abs(b.X-work.Right)<=2 && Math.Abs(b.Y-work.Bottom)<=2,"maximized content outside work area");
         Assert(System.Windows.Automation.AutomationProperties.GetName(maximizeButton)=="还原","wrong restore state");
         VerifyCaption();
+        if(!browsing)CheckTrayRestore(handle);
         maximizeButton.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
         WaitForState(()=>win.WindowState==WindowState.Normal,"restore");
         minimizeButton.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
         WaitForState(()=>win.WindowState==WindowState.Minimized,"minimize");
-        win.WindowState=WindowState.Normal;
-        WaitForState(()=>win.WindowState==WindowState.Normal,"restore minimized");
+        if(browsing)win.WindowState=WindowState.Normal;
+        else OpenFromTray(tray,EventArgs.Empty);
+        WaitForState(()=>win.WindowState==WindowState.Normal && win.IsVisible && IsWindowVisible(handle),"restore minimized");
         bool closed=false;
         win.Closed+=delegate{closed=true;};
         closeButton.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
         WaitForState(()=>!win.IsVisible,"close");
         Assert(closed==browsing,"main must hide to tray, viewer must exit");
+        if(!browsing){
+            OpenFromTray(tray,EventArgs.Empty);
+            WaitForState(()=>win.IsVisible && IsWindowVisible(handle) && win.WindowState==WindowState.Normal,"reopen normal");
+            File.AppendAllText(FilePathFor("tray-reopen.txt"),qaScenario+": minimized and normal reopen passed."+Environment.NewLine);
+        }
         File.AppendAllText(file,"Resize, maximize, restore, minimize, "+
             (browsing?"close viewer":"close to tray")+" passed.");
     }
@@ -107,7 +138,11 @@ public partial class Desk {
         if(visible)VerifyCaption();
         if(qaScenario=="online"){Assert(visible,"initial upgrade window missing");CheckOnlineUpgrade();return;}
         if(qaScenario=="tray"){
-            Assert(!visible && !returning,"background launch showed window");
+            Assert(!visible && !returning && firstShowActivated==null && !receivedActivation,"background launch showed window");
+            OpenFromTray(tray,EventArgs.Empty);
+            WaitForState(()=>win.IsVisible && IsWindowVisible(new WindowInteropHelper(win).Handle),"first tray open");
+            Assert(firstShowActivated==true,"explicit tray open was passive");
+            CheckWindowControls();
         }else if(qaScenario=="buttons"){
             Assert(visible && !returning,"first window missing");
             Navigate(3);
@@ -121,7 +156,8 @@ public partial class Desk {
         }else{
             Assert(qaScenario=="return" && visible && returning && page==3,"no visible settings after restart");
             Assert(update.Contains(version) && update.Contains("已重新启动"),"missing confirmation");
-            Assert(!win.ShowActivated,"return window took activation");
+            Assert(firstShowActivated==false && !receivedActivation,"return window took activation");
+            Assert(win.ShowActivated,"passive update display persisted after first show");
             Assert(rec.Paused && rec.IdleSeconds==180,"lost preferences");
             Assert(rec.Log.Read(new DateTime(2026,1,1),new DateTime(2026,1,2),null).Sum(s=>s.Seconds)==600,"lost data");
             TestLiveToolbar();
