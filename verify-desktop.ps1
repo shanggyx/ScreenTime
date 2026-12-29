@@ -1,4 +1,4 @@
-﻿param([switch]$Online,[string]$Version="0.1.5",[string]$From="0.1.4",[string]$DataRoot="F:\UserData\ScreenTime")
+﻿param([switch]$Online,[string]$Version="0.1.6",[string]$From="0.1.5",[string]$DataRoot="F:\UserData\ScreenTime")
 $ErrorActionPreference='Stop'
 $env:TEMP=$env:TMP=Join-Path $DataRoot 'Temp'
 $base=Join-Path $DataRoot "QA\$Version-Desktop-$(Get-Date -Format 'HHmmss')"
@@ -23,14 +23,15 @@ function Invoke-QuietValidation([string]$file,[string]$arguments){
     }
 }
 $runner=Join-Path $base 'DesktopCheck.exe'
-Invoke-QuietValidation "$env:WINDIR\Microsoft.NET\Framework64\v4.0.30319\csc.exe" ('/nologo /platform:x64 /target:winexe /out:"'+$runner+'" "'+$PSScriptRoot+'\DesktopCheck.cs"')
+Invoke-QuietValidation "$env:WINDIR\Microsoft.NET\Framework64\v4.0.30319\csc.exe" ('/nologo /codepage:65001 /platform:x64 /target:winexe /out:"'+$runner+'" "'+$PSScriptRoot+'\DesktopCheck.cs"')
 $scenarios=if($Online){@('online')}else{@('legacy','buttons')}
 foreach($kind in $scenarios){
     $dir=Join-Path $base $kind
     New-Item -ItemType Directory -Path $dir | Out-Null
     Copy-Item -LiteralPath "$build\$From\ScreenTime-Setup-$From.exe" -Destination "$dir\setup.exe"
     Invoke-QuietValidation "$dir\setup.exe" '--qa'
-    if($kind -in 'buttons','online'){
+    # Starting with 0.1.5 the released build can exercise the whole update path.
+    if($kind -in 'buttons','online' -and [version]$From -lt [version]'0.1.5'){
         $fixture=Join-Path $dir 'fixture'
         & "$PSScriptRoot\build.ps1" -Version "$From.99" -DataRoot $DataRoot -StageDir $fixture
         Copy-Item -LiteralPath "$fixture\app.st" -Destination "$dir\Installed\app.st" -Force
@@ -39,12 +40,19 @@ foreach($kind in $scenarios){
     New-Item -ItemType Directory -Path "$dir\Sandbox\Updates" | Out-Null
     if(!$Online){Copy-Item -LiteralPath "$build\$Version\app.st" -Destination "$dir\Sandbox\Updates\latest.st"}
     # Reuse the exact stable launcher from the installed generation.
-    if(Test-Path -LiteralPath "$build\0.1.2\ScreenTime.exe"){
+    if($kind -eq 'legacy' -and (Test-Path -LiteralPath "$build\0.1.2\ScreenTime.exe")){
         Copy-Item -LiteralPath "$build\0.1.2\ScreenTime.exe" -Destination "$dir\Installed\ScreenTime.exe" -Force
+    }
+    if([version]$From -ge [version]'0.1.5'){
+        foreach($name in @('app.st','ScreenTime.exe','ScreenTime.Stats.exe')){
+            if($kind -eq 'legacy' -and $name -eq 'ScreenTime.exe'){continue}
+            if((Get-FileHash "$dir\Installed\$name").Hash -ne (Get-FileHash "$build\$From\$name").Hash){throw "Source build mismatch for $name"}
+        }
     }
     Invoke-QuietValidation $runner ('"'+$dir+'" '+$Version+' '+$kind)
     Get-Content "$dir\Sandbox\restart-events.txt"
     Get-Content "$dir\Sandbox\desktop-ok.txt"
+    Get-Content "$dir\Sandbox\window-title.txt","$dir\StatsValidation\window-title.txt"
     if($Online){
         if((Get-FileHash "$dir\Installed\app.st").Hash -ne (Get-FileHash "$build\$Version\app.st").Hash){throw 'Remote bytes mismatch'}
         Invoke-QuietValidation "$dir\Installed\ScreenTime.exe" '--qa --verify-release'

@@ -14,6 +14,8 @@ Windows 桌面应用使用时长统计。拾时按当前获得焦点的进程计
 
 使用其他数据盘时，先从托盘退出。将一个可写的本地绝对目录路径单独写入安装目录 `%LOCALAPPDATA%\Programs\ScreenTime` 下的 UTF-8 文件 `data.path`，再启动应用。更换位置不会自动迁移已有记录。数据盘离线时程序会重试，不会静默迁移。
 
+窗口左上角和托盘提示显示当前运行的版本号。安装新版本并重启后，主窗口的标题会随之更新。已打开的独立统计窗口会保留原版本，重新打开后加载新版。
+
 ## 查看记录
 
 | 范围 | 统计方式 |
@@ -45,9 +47,9 @@ Windows 桌面应用使用时长统计。拾时按当前获得焦点的进程计
 使用 PowerShell 7 和 Windows 自带的 .NET Framework C# 编译器。
 
 ```powershell
-.\build.ps1 -Version 0.1.5 -DataRoot 'F:\UserData\ScreenTime'
+.\build.ps1 -Version 0.1.6 -DataRoot 'F:\UserData\ScreenTime'
 ```
 
 编译前在 `releases.json` 增加对应版本条目。构建目录为数据根目录下的 `Builds`。首次构建会生成由当前 Windows 用户保护的签名材料，保存在 `Publisher`。请妥善保管，勿提交或发布。自行构建的签名密钥和正式版不同。自行发布时请使用自己的更新源和签名密钥。
 
-`verify.ps1` 使用同一发布者的两个版本验证升级、数据保留和统计边界。`verify-desktop.ps1` 在独立 Windows 桌面上检验手动更新后的窗口和静默启动。发布后加 `-Online` 可从 GitHub 下载实际增量包进行升级验证。
+`verify.ps1` 使用同一发布者的两个版本验证升级、数据保留和统计边界。`verify-desktop.ps1` 在独立 Windows 桌面上检验更新重启后的主窗口、独立统计窗口的实际标题及静默启动。发布后加 `-Online` 可从 GitHub 下载实际增量包进行升级验证。

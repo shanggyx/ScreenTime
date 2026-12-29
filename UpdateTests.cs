@@ -20,6 +20,27 @@ public partial class Desk {
         return expected!=null && expected.StartsWith("ScreenTimeValidation_") &&
             GetUserObjectInformation(GetThreadDesktop(GetCurrentThreadId()),2,name,256,out size) && name.ToString()==expected;
     }
+    [DllImport("user32.dll",CharSet=CharSet.Unicode)]static extern int GetWindowText(IntPtr hwnd,StringBuilder value,int count);
+    void VerifyCaption(){
+        if(!qa || !OnTestDesktop())throw new Exception("Private desktop unavailable");
+        var handle=new WindowInteropHelper(win).Handle;
+        var text=new StringBuilder(256);
+        string expected="拾时 ScreenTime v"+version+(browsing?" · 统计窗口":"");
+        Assert(handle!=IntPtr.Zero && IsWindowVisible(handle) && win.IsVisible,"caption window hidden");
+        Assert(GetWindowText(handle,text,text.Capacity)>0 && text.ToString()==expected && win.Title==expected,"native caption mismatch");
+        File.WriteAllText(FilePathFor("window-title.txt"),text.ToString());
+    }
+    void VerifyViewerCaption(){
+        if(!qa || !browsing || !OnTestDesktop())throw new Exception("Private desktop unavailable");
+        win=CreateWindow();
+        win.ShowActivated=false;
+        try{
+            win.Show();
+            var handle=new WindowInteropHelper(win).Handle;
+            if(handle!=IntPtr.Zero && !IsWindowVisible(handle))ShowWindow(handle,4);
+            VerifyCaption();
+        }finally{win.Close();}
+    }
     string qaScenario;
     void UpdateRehearsal(){
         if(!qa || !OnTestDesktop())throw new Exception("Private desktop unavailable");
@@ -29,6 +50,8 @@ public partial class Desk {
         var evidence=FilePathFor("restart-events.txt");
         File.AppendAllText(evidence,DateTime.Now.ToString("O")+"  "+qaScenario+"  pid="+proc.Id+
             "  version="+version+"  visible="+visible+"  page="+page+"  returned="+returning+"  "+update+Environment.NewLine);
+        Assert(tray.Text.StartsWith("拾时 ScreenTime v"+version),"tray version missing");
+        if(visible)VerifyCaption();
         if(qaScenario=="online"){Assert(visible,"initial upgrade window missing");CheckOnlineUpgrade();return;}
         if(qaScenario=="tray"){
             Assert(!visible && !returning,"background launch showed window");
@@ -101,18 +124,21 @@ public partial class Desk {
         available="";update="";checkedAt="";
         Snapshot("settings",1152,810);
         Snapshot("settings-wide",1536,800);
-        check=apply=>{if(apply)applies++;return "+0.1.6";};
+        var current=Version.Parse(version);
+        string next=new Version(current.Major,current.Minor,current.Build+1).ToString();
+        string later=new Version(current.Major,current.Minor,current.Build+2).ToString();
+        check=apply=>{if(apply)applies++;return "+"+next;};
         updateAction.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
-        Assert(available=="0.1.6" && applies==0,"check alone applied the update");
+        Assert(available==next && applies==0,"check alone applied the update");
         Snapshot("settings-offer",1152,810);
-        check=apply=>{if(apply)applies++;return "+0.1.7";};
+        check=apply=>{if(apply)applies++;return "+"+later;};
         updateAction.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
         Assert(applies==0 && !reboot && available=="" && update.Contains("变化"),"unconfirmed version installed");
         check=apply=>"已是本机最新版本 "+version;
         updateAction.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
         Assert(checkedAt!="" && !reboot && update.Contains("最新版本"),"current version message");
         Snapshot("settings-current",1152,810);
-        check=apply=>apply?"签名校验失败，已保留原版本。":"+0.1.6";
+        check=apply=>apply?"签名校验失败，已保留原版本。":"+"+next;
         updateAction.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));updateAction.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
         Assert(!updating&&!reboot && update.Contains("失败"),"failed update restarted app");
         simulatedStartup=false;Snapshot("settings-error",870,650);

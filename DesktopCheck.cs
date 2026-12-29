@@ -25,7 +25,7 @@ class PrivateDesktopTest {
     [DllImport("kernel32.dll")]static extern bool GetExitCodeProcess(IntPtr handle,out uint code);
     static string folder,deskName,version;
     static void VerifyStart(string flag){
-        string exe=Path.Combine(folder,@"Installed\ScreenTime.exe");
+        string exe=Path.Combine(folder,"Installed",flag=="--verify-viewer"?"ScreenTime.Stats.exe":"ScreenTime.exe");
         var si=new Startup{cb=Marshal.SizeOf(typeof(Startup)),desktop=deskName,flags=1,show=0};
         ProcessInfo pi;
         if(!CreateProcess(exe,new StringBuilder("\""+exe+"\" --qa "+flag),IntPtr.Zero,IntPtr.Zero,false,0x08000000,IntPtr.Zero,
@@ -57,9 +57,14 @@ class PrivateDesktopTest {
             if(!File.Exists(marker)||File.ReadAllText(marker)!=version)throw new Exception("settings window not restored");
             Thread.Sleep(600);
             VerifyStart("--verify-tray");
+            VerifyStart("--verify-viewer");
+            string caption="拾时 ScreenTime v"+version;
+            if(File.ReadAllText(Path.Combine(testpath,"window-title.txt"))!=caption ||
+                File.ReadAllText(Path.Combine(folder,@"StatsValidation\window-title.txt"))!=caption+" · 统计窗口")
+                throw new Exception("Windows captions differ from the installed version");
             string[] events=File.ReadAllLines(Path.Combine(testpath,"restart-events.txt"));
             if(!events[events.Length-1].Contains("tray")||!events[events.Length-1].Contains("visible=False"))throw new Exception("tray mode not checked");
-            File.WriteAllText(Path.Combine(testpath,"desktop-ok.txt"),"Isolated desktop passed. Return window visible on Settings. Tray startup remained hidden.");
+            File.WriteAllText(Path.Combine(testpath,"desktop-ok.txt"),"Isolated desktop passed. Return window visible on Settings. Both native captions verified. Tray startup remained hidden.");
             return 0;
         }catch(Exception ex){
             File.WriteAllText(Path.Combine(testpath,"desktop-error.txt"),ex.ToString());return 1;

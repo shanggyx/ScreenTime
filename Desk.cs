@@ -172,16 +172,22 @@ public partial class Desk {
         d.Live(signal,!d.returning && (!args.Contains("--open")||args.Contains("--tray")));return d.reboot;
     }
     bool browsing;
+    // The launcher is reused across upgrades. Use the loaded, signed component's version.
+    string ProductName {get{return "拾时 ScreenTime v"+version;}}
+    Window CreateWindow(){
+        return new Window{Content=root,Width=Math.Min(1170,SystemParameters.WorkArea.Width),Height=Math.Min(862,SystemParameters.WorkArea.Height),
+            MinWidth=870,MinHeight=570,Title=ProductName+(browsing?" · 统计窗口":""),WindowStartupLocation=WindowStartupLocation.CenterScreen};
+    }
     public static void Browse(string home,string version,bool test){
         var d=new Desk{home=home,version=version,qa=test,browsing=true};
         d.Init();d.range=Period.Live;
         if(test){
+            if(Environment.GetCommandLineArgs().Contains("--verify-viewer")){d.VerifyViewerCaption();return;}
             d.CheckConcurrentReader();
             File.WriteAllText(FilePath.Combine(home,"viewer-ok.txt"),version);return;
         }
         var app=new Application{ShutdownMode=ShutdownMode.OnMainWindowClose};
-        d.win=new Window{Content=d.root,Width=Math.Min(1170,SystemParameters.WorkArea.Width),Height=Math.Min(862,SystemParameters.WorkArea.Height),
-            MinWidth=870,MinHeight=570,Title="拾时 ScreenTime · 统计窗口",WindowStartupLocation=WindowStartupLocation.CenterScreen};
+        d.win=d.CreateWindow();
         var timer=new DispatcherTimer{Interval=TimeSpan.FromSeconds(1)};
         int n=0;
         timer.Tick+=delegate{
@@ -193,10 +199,9 @@ public partial class Desk {
     }
     void Live(EventWaitHandle signal,bool hidden){
         var app=new Application{ShutdownMode=ShutdownMode.OnExplicitShutdown};
-        win=new Window{Content=root,Width=Math.Min(1170,SystemParameters.WorkArea.Width),Height=Math.Min(862,SystemParameters.WorkArea.Height),
-            MinWidth=870,MinHeight=570,Title="拾时 ScreenTime",WindowStartupLocation=WindowStartupLocation.CenterScreen};
+        win=CreateWindow();
         win.Closing+=(o,e)=>{if(!quitting){e.Cancel=true;win.Hide();}};
-        tray=new Forms.NotifyIcon{Text="拾时 ScreenTime",Icon=System.Drawing.Icon.ExtractAssociatedIcon(System.Diagnostics.Process.GetCurrentProcess().MainModule.FileName)};
+        tray=new Forms.NotifyIcon{Text=ProductName,Icon=System.Drawing.Icon.ExtractAssociatedIcon(System.Diagnostics.Process.GetCurrentProcess().MainModule.FileName)};
         tray.DoubleClick+=delegate{Open();};
         var menu=new Forms.ContextMenuStrip();
         menu.Items.Add("打开拾时",null,delegate{Open();});
@@ -216,7 +221,7 @@ public partial class Desk {
                 if(!offline){watch=new Foreground(rec);if(win.IsVisible)Refresh();}
             }
             if(watch!=null)watch.Tick();
-            if(!qa)tray.Text="拾时 · "+Status();
+            if(!qa)tray.Text=ProductName+" · "+Status();
             n++;if(!qa){if(n==2||n%60==0)MaybeCheck();AutoRefresh(n);}
         };
         if(watch!=null)watch.Tick();
@@ -275,7 +280,7 @@ public partial class Desk {
         }
         scroller=new ScrollViewer{Content=body,VerticalScrollBarVisibility=ScrollBarVisibility.Auto,HorizontalScrollBarVisibility=ScrollBarVisibility.Disabled};
         main.Children.Add(scroller);Put(root,main,1);if(offset>0)scroller.ScrollToVerticalOffset(offset);
-        if(tray!=null)tray.Text="拾时 · "+Status();
+        if(tray!=null)tray.Text=ProductName+" · "+Status();
     }
     string Status(){return offline||rec.Fault?"存储不可用":browsing?"独立统计窗口":rec.Paused?"记录已暂停":rec.Current==null?"等待活动":"正在记录";}
     UIElement Sidebar(){
