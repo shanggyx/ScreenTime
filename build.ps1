@@ -1,4 +1,4 @@
-﻿param([string]$Version="0.1.12",[string]$DataRoot="F:\UserData\ScreenTime",[string]$StageDir="")
+﻿param([string]$Version="0.1.13",[string]$DataRoot=[IO.Path]::Combine('F:\','UserData','ScreenTime'),[string]$StageDir="")
 $ErrorActionPreference='Stop'
 $src=$PSScriptRoot
 $out=if($StageDir){$StageDir}else{Join-Path $DataRoot "Builds\$Version"}
@@ -44,13 +44,13 @@ $g.Dispose();$img.Dispose()
 $assemblyVersion=if(([version]$Version).Revision -lt 0){$Version+'.0'}else{$Version}
 $gen='[assembly:System.Reflection.AssemblyVersion("'+$assemblyVersion+'")][assembly:System.Reflection.AssemblyProduct("ScreenTime")]'
 [IO.File]::WriteAllText("$out\version.cs",$gen)
-$hostFile='"'+$src+'\Host.cs"'
+$hostFile='"'+$src+'\Host.cs" "'+$src+'\StorageDefaults.cs"'
 Build-Assembly "/t:exe /out:Signer.exe /define:BUILD $hostFile `"$src\RemoteUpdate.cs`""
 $keydir=Join-Path $DataRoot 'Publisher'
 New-Item -ItemType Directory -Force -Path $keydir | Out-Null
 if(Test-Path "$keydir\signing.dat"){Copy-Item "$keydir\signing.dat" "$out\signing.dat" -Force}
 $libs="/lib:$fw\WPF /r:WindowsBase.dll /r:PresentationCore.dll /r:PresentationFramework.dll /r:System.Xaml.dll"
-$files=(@('Tracking','ApplicationIcons','IconResolver','IconTests','Storage','Migration','TransferRecovery','StorageUI','StorageTests','Desk','WindowFrame','Toolbar','History','ToolbarTests','Views','Periods','selections','Preview','PeriodTests','Settings','Return','UpdateTests','RemoteUpdate','ReleaseUI') | ForEach-Object {'"'+$src+'\'+$_+'.cs"'}) -join ' '
+$files=(@('Tracking','ApplicationIcons','IconResolver','IconTests','StorageDefaults','Storage','Migration','TransferRecovery','StorageUI','MigrationDialog','StorageTests','InteractionTests','Desk','WindowFrame','Toolbar','History','ToolbarTests','Views','Periods','selections','Preview','PeriodTests','Settings','Return','UpdateTests','RemoteUpdate','ReleaseUI') | ForEach-Object {'"'+$src+'\'+$_+'.cs"'}) -join ' '
 Build-Assembly "/t:library /out:ScreenTime.UI.dll /resource:`"$src\releases.json`",releases $libs $files version.cs"
 $releaseArg=if($StageDir){""}else{' "'+$src+'\releases.json"'}
 Invoke-BackgroundBuild "$out\Signer.exe" "$Version ScreenTime.UI.dll app.st$releaseArg"

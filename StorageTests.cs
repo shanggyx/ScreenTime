@@ -164,10 +164,11 @@ public partial class Desk {
         var clock=a.Copy();clock.CommitAt(MoveStart);
         Refused(()=>clock.CommitAt(MoveStart.AddSeconds(-1)),"clock rollback");
     }
-    static void ClickStorage(Desk d){
+    static void ClickStorage(Desk d,Action during=null){
         var button=d.moveNext;
         Assert(button!=null && button.IsEnabled,"move action disabled");
         button.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        if(during!=null)during();
         if(!d.storageBusy)return;
         var frame=new DispatcherFrame();
         var timer=new DispatcherTimer{Interval=TimeSpan.FromMilliseconds(15)};
@@ -201,7 +202,8 @@ public partial class Desk {
             d.EditStorage();d.SelectFolder(-1,Path.Combine(folder,"DesktopData"));
             ClickStorage(d);Assert(d.plan!=null,"second preview");
             d.rec.Pending=new Span(DataDay.AddSeconds(13),DataDay.AddSeconds(17),"pending");
-            ClickStorage(d);
+            ClickStorage(d,()=>TestBlockedActions(d,view));
+            Assert(!d.MigrationLocked && !view.SyncMigration() && d.shell.IsEnabled && view.shell.IsEnabled,"guard not removed");
             Assert(!d.moveError && d.plan==null && d.locations.Commits.Length==1,"UI migration failed: "+d.moveNotice);
             AssertHistory(d,17);
             view.SyncReader();Assert(view.locations.Same(d.locations) && view.rec.Log.Backup==d.locations.Backups,"viewer path refresh");
@@ -275,6 +277,7 @@ public partial class Desk {
         CheckEachLocation(parent);
         CheckRefusals(Path.Combine(parent,"Reject"));
         CheckStorageUI(Path.Combine(parent,"UI"));
+        TestInteraction(Path.Combine(parent,"Guard"));
         CheckLongHistory(Path.Combine(parent,"Long"));
         CheckCustomCache(Path.Combine(parent,"Cache"));
         File.WriteAllText(Path.Combine(home,"storage-ok.txt"),

@@ -42,9 +42,9 @@ public partial class Desk {
         var tag=Box(Txt(keys,11,"#93938F"),White,4,0);
         tag.Padding=new Thickness(5,1,5,1);tag.VerticalAlignment=V.Center;return tag;
     }
-    static Button Tool(object content,string label,Action action,double width,double height){
+    Button Tool(object content,string label,Action action,double width,double height){
         var b=new Button{Content=content,Width=width,Height=height,VerticalAlignment=V.Center,Style=WindowButtonStyle(false)};
-        b.Click+=delegate{action();};
+        b.Click+=delegate{if(!BlockMigrationInput())action();};
         SetControlName(b,label);WindowChrome.SetIsHitTestVisibleInChrome(b,true);
         return b;
     }
@@ -114,6 +114,7 @@ public partial class Desk {
         if(activePanel==PanelKind.Messages)RenderMenu();
     }
     void ToolbarKeys(object sender,KeyEventArgs e){
+        if(BlockMigrationInput()){e.Handled=true;return;}
         Key key=e.Key==Key.System?e.SystemKey:e.Key;
         if(key==Key.K && Keyboard.Modifiers==ModifierKeys.Control){OpenSearch();searchField.SelectAll();}
         else if(key==Key.Escape && activePanel!=PanelKind.None)HidePanel();
@@ -151,6 +152,7 @@ public partial class Desk {
         StopSearch();panelItems.Children.Clear();
     }
     void TogglePanel(PanelKind kind){
+        if(BlockMigrationInput())return;
         bool same=kind==activePanel;HidePanel();if(same)return;
         activePanel=kind;PlacePanel();RenderMenu();flyout.Visibility=Visibility.Visible;
     }

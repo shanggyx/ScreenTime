@@ -60,7 +60,7 @@ class Builder {
 class StatsWindow {
     [STAThread]static int Main(string[] args){
         string root=AppDomain.CurrentDomain.BaseDirectory;
-        string home=@"F:\UserData\ScreenTime";
+        string home=ScreenTime.StorageDefaults.Home;
         bool test=args.Contains("--qa");
         try{
             if(test){
@@ -124,7 +124,7 @@ class Setup {
 class Host {
     static string root=AppDomain.CurrentDomain.BaseDirectory;
     static string app=Path.Combine(root,"app.st");
-    static string home=@"F:\UserData\ScreenTime";
+    static string home=ScreenTime.StorageDefaults.Home;
     static Version version;
     static string feedRoot=Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),"ScreenTime");
     static string Update(bool apply){

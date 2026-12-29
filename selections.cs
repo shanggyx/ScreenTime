@@ -159,13 +159,15 @@ public partial class Desk {
                 FirstDayOfWeek=DayOfWeek.Monday,SelectedDate=date,DisplayDate=date,
                 Language=System.Windows.Markup.XmlLanguage.GetLanguage("zh-CN")};
             cal.SelectedDatesChanged+=delegate{
-                if(cal.SelectedDate.HasValue){
+                if(!BlockMigrationInput() && cal.SelectedDate.HasValue){
                     field.Text=Date(cal.SelectedDate.Value,"yyyy-MM-dd");pop.IsOpen=false;
                 }
             };
             cal.PreviewKeyDown+=(o,e)=>{if(e.Key==Key.Escape)pop.IsOpen=false;};
+            calendarPopup=pop;
             pop.Child=cal;pop.IsOpen=true;
         },White,Ink,32,6,true);
+        pop.Closed+=delegate{if(calendarPopup==pop)calendarPopup=null;};
         button.ToolTip="选择日期";panel.Children.Add(button);panel.Children.Add(pop);return panel;
     }
     TextBox[] editFields;

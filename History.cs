@@ -36,6 +36,7 @@ public partial class Desk {
         currentVisit=next;
     }
     void Travel(bool forward){
+        if(BlockMigrationInput())return;
         var source=forward?nextTrail:backTrail;
         if(source.Count==0)return;
         HidePanel();
@@ -85,6 +86,7 @@ public partial class Desk {
         query=null;matches=null;choices.Clear();
     }
     async void OpenSearch(){
+        if(BlockMigrationInput())return;
         if(activePanel==PanelKind.Search){if(!qa&&!searchField.IsKeyboardFocused)searchField.Focus();return;}
         HidePanel();
         activePanel=PanelKind.Search;searchError="";

@@ -67,7 +67,7 @@ public partial class Desk {
         var button=new Button{Width=34,Height=28,Content=symbol,Style=WindowButtonStyle(close),Focusable=false};
         symbol.SetBinding(Shape.StrokeProperty,new Binding("Foreground"){Source=button});
         SetControlName(button,label);
-        button.Click+=delegate{if(win!=null)action();};
+        button.Click+=delegate{if(!BlockMigrationInput() && win!=null)action();};
         WindowChrome.SetIsHitTestVisibleInChrome(button,true);
         return button;
     }
@@ -78,7 +78,7 @@ public partial class Desk {
     void BuildFrame(){
         frame=new Grid{UseLayoutRounding=true,Background=Brushes.White,SnapsToDevicePixels=true};
         TextElementStyle(frame);
-        var shell=new DockPanel();frame.Children.Add(shell);
+        shell=new DockPanel();frame.Children.Add(shell);
         captionBar=Cols(SidebarWidth,0);
         captionBar.Height=TitleBarHeight;
         Put(captionBar,Brand(),0);
@@ -107,7 +107,16 @@ public partial class Desk {
         public System.Drawing.Point reserved,maxSize,maxPosition,minTrackSize,maxTrackSize;
     }
     IntPtr ApplyWindowLimits(IntPtr hwnd,int message,IntPtr wParam,IntPtr lParam,ref bool handled){
-        const int WM_GETMINMAXINFO=0x24;
+        const int WM_GETMINMAXINFO=0x24,WM_SYSCOMMAND=0x112;
+        if(message==WM_SYSCOMMAND && MigrationLocked && !quitting){
+            long cmd=wParam.ToInt64()&0xfff0;
+            // Cover the system menu and taskbar too. A minimized window may
+            // still be restored to see progress. Never block session shutdown.
+            if(cmd==0xf000 || cmd==0xf010 || cmd==0xf020 || cmd==0xf030 || cmd==0xf060 ||
+                (cmd==0xf120 && win!=null && win.WindowState!=WindowState.Minimized)){
+                handled=BlockMigrationInput();return IntPtr.Zero;
+            }
+        }
         if(message!=WM_GETMINMAXINFO || lParam==IntPtr.Zero)return IntPtr.Zero;
         var source=HwndSource.FromHwnd(hwnd);
         if(source==null || source.CompositionTarget==null || win==null)return IntPtr.Zero;
@@ -138,6 +147,7 @@ public partial class Desk {
             source.AddHook(ApplyWindowLimits);
         };
         window.StateChanged+=delegate{HidePanel();SetMaximized(window.WindowState==WindowState.Maximized);};
+        ProtectWindow(window);
         window.PreviewKeyDown+=ToolbarKeys;
         window.PreviewMouseDown+=delegate{if(!flyout.IsMouseOver && !searchHost.IsMouseOver && !bellButton.IsMouseOver && !profileButton.IsMouseOver)HidePanel();};
         window.Deactivated+=delegate{HidePanel();};

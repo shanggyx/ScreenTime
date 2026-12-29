@@ -36,13 +36,13 @@ public partial class Desk {
         }catch{return false;}
     }
     void ToggleSchedule(){
-        if(browsing||storageBusy)return;
+        if(BlockMigrationInput()||browsing||storageBusy)return;
         autoCheck=!autoCheck;
         if(!SaveSchedule()){autoCheck=!autoCheck;notice="检查偏好未能保存，请检查数据盘。";}
         Refresh(false);
     }
     void MaybeCheck(){
-        if(qa||browsing||!autoCheck||offline||quitting||checking||updating||storageBusy||DateTime.UtcNow<nextCheck)return;
+        if(qa||browsing||!autoCheck||offline||quitting||checking||updating||storageBusy||MigrationLocked||DateTime.UtcNow<nextCheck)return;
         CheckUpdate();
     }
     void RedrawVersions(){
@@ -57,7 +57,7 @@ public partial class Desk {
         return install?"更新未能完成，请检查磁盘和网络后重试。":"未能完成 GitHub 检查，请稍后重试。";
     }
     async void CheckUpdate(){
-        if(checking||updating||storageBusy)return;
+        if(BlockMigrationInput()||checking||updating||storageBusy)return;
         checking=true;offer=null;available="";checkedAt="";update="";
         RedrawVersions();
         try{
@@ -80,7 +80,7 @@ public partial class Desk {
         }
     }
     async void InstallUpdate(){
-        if(checking||updating||browsing||storageBusy||available=="")return;
+        if(BlockMigrationInput()||checking||updating||browsing||storageBusy||available=="")return;
         string expected=available;
         int origin=page;
         updating=true;RedrawVersions();

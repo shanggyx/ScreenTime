@@ -35,7 +35,7 @@ public partial class Desk {
         panel.Children.Add(Strong(label));
         panel.Children.Add(Margin(Note(hint),0,5,16));return panel;
     }
-    static Button AccentButton(string label,Action action){
+    Button AccentButton(string label,Action action){
         var b=Btn(label,action,Accent,White,38,18);b.FontWeight=FontWeights.Bold;b.MinWidth=112;
         b.Template=primaryTemplate??(primaryTemplate=PrimaryTemplate());
         return b;
@@ -148,13 +148,19 @@ public partial class Desk {
             }
         }
         panel.Children.Add(Pair(SettingTitle(StorageIcon,"数据与隐私"),tools));
-        var meta=Stack(true);
-        var dot=Box(null,Green,4,0,false);dot.Height=dot.Width=7;
-        meta.Children.Add(Margin(dot,0,0,8));meta.Children.Add(Strong("仅保存在本机",14,Green));
-        meta.Children.Add(Margin(Txt("活动时约每秒保存一次恢复点",13,Secondary),14));
+        // Both phrases share the same text baseline, including at fractional Windows scaling.
+        var meta=Cols(15,0);meta.Name="LocalStatus";
+        var dot=new Ellipse{Width=7,Height=7,Fill=C(Green),HorizontalAlignment=H.Left,VerticalAlignment=V.Center};
+        Put(meta,Margin(dot,0,2),0);
+        var status=new TextBlock{FontSize=13.5,Foreground=C(Secondary),VerticalAlignment=V.Center};
+        status.Inlines.Add(new System.Windows.Documents.Run("仅保存在本机"){FontWeight=FontWeights.Bold,Foreground=C(Green)});
+        status.Inlines.Add(new System.Windows.Documents.Run("　活动时约每秒保存一次恢复点"));
+        Put(meta,status,1);
         panel.Children.Add(Margin(meta,0,13,0,5));
         panel.Children.Add(Note("记录进程名和起止时间，在本机缓存应用图标。不保存程序路径、窗口标题、网址或输入内容。"));
-        if(storageBusy)panel.Children.Add(Margin(StorageProgress(),0,16));
+        if(storageBusy){
+            if(!MigrationLocked)panel.Children.Add(Margin(StorageProgress(),0,16));
+        }
         else if(movePaths!=null)panel.Children.Add(Margin(StorageEditor(),0,16));
         else{
             if(moveNotice!="")panel.Children.Add(Margin(Note(moveNotice,moveError?Accent:Green),0,10));

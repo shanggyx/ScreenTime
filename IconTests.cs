@@ -111,6 +111,8 @@ public partial class Desk {
             "launcher icon used for another application");
         d.demo=true;d.clockOverride=new DateTime(2026,12,29,14,38,55);d.Navigate(0);
         d.Snapshot("icons-example",1152,960);d.Snapshot("icons-small",870,570);
+        d.Snapshot("share-125",1536,824,1.25,true);
+        d.Snapshot("share-small",870,570,1,true);
         report.Add("PASS rendered original pixels on overview, apps, timeline and search; cache integrity, deduplication, migration");
         File.WriteAllLines(Path.Combine(home,"icons-ok.txt"),report);
     }

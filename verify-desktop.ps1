@@ -1,4 +1,4 @@
-﻿param([switch]$Online,[switch]$CustomStorage,[string]$Version="0.1.12",[string]$From="0.1.11",[string]$DataRoot="F:\UserData\ScreenTime")
+﻿param([switch]$Online,[switch]$CustomStorage,[string]$Version="0.1.13",[string]$From="0.1.12",[string]$DataRoot=[IO.Path]::Combine('F:\','UserData','ScreenTime'))
 $ErrorActionPreference='Stop'
 $env:TEMP=$env:TMP=Join-Path $DataRoot 'Temp'
 if($CustomStorage -and !$Online){throw 'Custom location validation uses the signed online manifest'}
@@ -35,9 +35,9 @@ foreach($kind in $scenarios){
     Invoke-QuietValidation "$dir\setup.exe" '--qa'
     # Keep the real released payload for the buttons/online upgrade. Older
     # releases cannot send the return page, so test that contract separately.
-    # A private lower-version build exercises the first release supporting
-    # custom storage. The default online scenario always tests the real prior version.
-    $needsFixture=$CustomStorage -or ($kind -in 'buttons','online' -and [version]$From -lt [version]'0.1.5') -or
+    # Use a private fixture only for a feature missing from the source release.
+    # From 0.1.12 onwards the real source also supports custom storage.
+    $needsFixture=($CustomStorage -and [version]$From -lt [version]'0.1.12') -or ($kind -in 'buttons','online' -and [version]$From -lt [version]'0.1.5') -or
                   ($kind -eq 'history' -and [version]$From -lt [version]'0.1.11')
     if($needsFixture){
         $fixture=Join-Path $dir 'fixture'

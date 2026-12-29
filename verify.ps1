@@ -1,4 +1,4 @@
-﻿param([switch]$RequireIconPair,[string]$Version="0.1.12",[string]$From="0.1.11",[string]$DataRoot="F:\UserData\ScreenTime")
+﻿param([switch]$RequireIconPair,[string]$Version="0.1.13",[string]$From="0.1.12",[string]$DataRoot=[IO.Path]::Combine('F:\','UserData','ScreenTime'))
 $ErrorActionPreference='Stop'
 $env:TMP=$env:TEMP=Join-Path $DataRoot 'Temp'
 $build=Join-Path $DataRoot Builds
@@ -55,6 +55,7 @@ New-Item -ItemType Junction -Path "$links\Alias" -Target "$links\Physical" | Out
 Invoke-QuietTest $exe '--qa --storage-tests'
 Get-Content "$test\storage-timing.txt"
 Get-Content "$test\storage-ok.txt"
+Get-Content "$test\interaction-ok.txt"
 Invoke-QuietTest $exe '--qa --storage-interrupt'
 Invoke-QuietTest $exe '--qa --storage-reopen'
 Get-Content "$test\storage-reopen.txt"

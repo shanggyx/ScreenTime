@@ -45,7 +45,7 @@ public partial class Desk {
         }),DispatcherPriority.Loaded);
     }
     bool CanMove(){
-        if(storageBusy || browsing || quitting)return false;
+        if(MigrationLocked || storageBusy || browsing || quitting)return false;
         if(recoveringMove || File.Exists(storage.Transfer))moveNotice="上次迁移尚有清理工作，请检查相关磁盘，稍后重试。";
         else if(offline||rec.Fault||!mapReadable)moveNotice="原存储位置暂不可用，请先恢复磁盘连接或写入权限。";
         else if(checking||updating)moveNotice="请等本次更新操作结束后再迁移。";
@@ -55,8 +55,9 @@ public partial class Desk {
     }
     bool recoveringMove;
     async void RecoverInterruptedMove(){
-        if(recoveringMove || storageBusy || browsing || quitting || !mapReadable || !File.Exists(storage.Transfer))return;
+        if(recoveringMove || storageBusy || checking || updating || browsing || quitting || !mapReadable || !File.Exists(storage.Transfer))return;
         recoveringMove=true;
+        if(!EnterMigration("正在恢复上次中断的迁移…")){recoveringMove=false;return;}
         try{
             int skipped=await Task.Run(()=>StorageMove.RecoverTransfer(storage));
             moveError=skipped!=0;
@@ -64,7 +65,7 @@ public partial class Desk {
                 "已处理上次中断的迁移，当前使用的位置可在「查看路径」中核对。";
         }catch{
             moveError=true;moveNotice="已保留当前存储设置。请连接迁移涉及的原磁盘和目标磁盘，拾时将自动重试清理。";
-        }finally{recoveringMove=false;RefreshStorage(false);}
+        }finally{recoveringMove=false;LeaveMigration();RefreshStorage(false);}
     }
     void EditStorage(){
         if(!CanMove())return;
@@ -72,6 +73,7 @@ public partial class Desk {
         moveNotice="";moveError=false;pathsVisible=false;RefreshStorage();
     }
     void DismissMove(){
+        if(BlockMigrationInput())return;
         if(storageBusy){CancelMove();return;}
         plan=null;movePaths=null;moveNotice="";moveError=false;RefreshStorage(false);
     }
@@ -135,7 +137,8 @@ public partial class Desk {
                 editor.Children.Add(PreviewRow(i));
             }
             if(plan.Changed(0))editor.Children.Add(Margin(Note("使用记录包含历史、偏好、已缓存的应用图标和导出的 CSV 文件。"),0,9));
-            editor.Children.Add(Margin(Note("仅移动以上项目。新位置按磁盘实际路径显示。复制校验通过后切换目录并清理原文件，确认前不会移动数据。"),0,5));
+            editor.Children.Add(Margin(Note("只移动以上项目。复制校验通过后统一切换目录，再清理原文件。"),0,5));
+            editor.Children.Add(Margin(Note("确认后无法中途取消。迁移期间拾时会暂时锁定操作，后台记录保持原状态。",Accent),0,5));
         }
         editor.Children.Add(Margin(Note(QuotaHint(),Dark),0,5));
         if(moveNotice!="")editor.Children.Add(Margin(Note(moveNotice,moveError?Accent:Green),0,9));
@@ -148,35 +151,27 @@ public partial class Desk {
     }
     FrameworkElement StorageProgress(){
         var p=Stack();
-        moveCounter=Strong("",13,Secondary);
-        p.Children.Add(Pair(Strong(movePhase,15),moveCounter));
-        moveBar=new ProgressBar{Height=6,Foreground=C(Orange),Background=C(Line),BorderThickness=new Thickness(0),
-            IsIndeterminate=plan==null||plan.Total==0||moveCancel==null};
-        p.Children.Add(Margin(moveBar,0,13,0,12));
-        DrawProgress();
+        p.Children.Add(Strong(movePhase,15));
+        p.Children.Add(Margin(new ProgressBar{Height=6,Foreground=C(Orange),Background=C(Line),BorderThickness=new Thickness(0),
+            IsIndeterminate=true},0,13,0,12));
         if(moveCancel!=null && !moveCancel.IsCancellationRequested)
-            p.Children.Add(Pair(Note("切换前可以取消。原位置将保留，迁移次数不变。"),Btn("取消迁移",CancelMove,White,Ink,32,13,true)));
-        else p.Children.Add(Note("请等待操作完成。"));
+            p.Children.Add(Pair(Note("正在准备预览，尚未移动文件。"),Btn("取消预览",CancelMove,White,Ink,32,13,true)));
         return Box(p,Bg,10,16,false);
     }
-    void DrawProgress(){
-        if(page!=3 || moveBar==null || moveBar.IsIndeterminate || plan==null)return;
-        long done=Math.Min(plan.Total,Interlocked.Read(ref moveBytes));
-        moveBar.Value=100.0*done/Math.Max(1,plan.Total);
-        moveCounter.Text=FileSize(done)+" / "+FileSize(plan.Total);
-    }
     void CancelMove(){
-        if(moveCancel==null || moveCancel.IsCancellationRequested)return;
-        moveCancel.Cancel();movePhase="正在取消迁移…";RefreshStorage();
+        if(BlockMigrationInput() || moveCancel==null || moveCancel.IsCancellationRequested)return;
+        moveCancel.Cancel();movePhase="正在取消预览…";RefreshStorage();
     }
     void StartMove(string phase){
         HidePanel();pictures.Suspend();storageBusy=true;moveNotice="";moveError=false;
-        moveCancel=new CancellationTokenSource();movePhase=phase;Interlocked.Exchange(ref moveBytes,0);
+        if(plan==null)moveCancel=new CancellationTokenSource();
+        movePhase=phase;Interlocked.Exchange(ref moveBytes,0);
         RefreshStorage();
     }
     void EndMove(){
         if(moveCancel!=null)moveCancel.Dispose();
-        moveCancel=null;storageBusy=false;moveBar=null;moveCounter=null;
+        moveCancel=null;storageBusy=false;
+        LeaveMigration();
         pictures.Resume(offline?null:locations);
         if(quitAfterMove){Quit();return;}
         if(page==3)RefreshStorage();else if(!quitting)Refresh(false);
@@ -205,14 +200,19 @@ public partial class Desk {
     async void ExecuteStorage(){
         if(plan==null||!CanMove())return;
         var job=plan;
-        StartMove("正在复制并校验文件…");
+        Interlocked.Exchange(ref moveBytes,0);
+        const string copying="正在复制并校验文件…";
+        if(!EnterMigration(copying)){
+            moveError=true;moveNotice="暂时无法锁定存储位置，原文件未移动，请稍后重试。";RefreshStorage();return;
+        }
         var timer=new DispatcherTimer{Interval=TimeSpan.FromMilliseconds(160)};
-        timer.Tick+=delegate{DrawProgress();};timer.Start();
+        timer.Tick+=delegate{DrawProgress();};
         Exception failure=null;
         try{
-            var token=moveCancel.Token;
-            await Task.Run(()=>job.Prepare(token,n=>Interlocked.Add(ref moveBytes,n)),token);
-            token.ThrowIfCancellationRequested();
+            StartMove(copying);timer.Start();
+            await Task.Run(()=>job.Prepare(CancellationToken.None,n=>Interlocked.Add(ref moveBytes,n)));
+            MigrationStage("正在核对最新记录并切换目录…");
+            await Dispatcher.Yield(DispatcherPriority.Background);
             if(quitting||offline||rec.Fault)throw new IOException();
             HidePanel();
             if(watch!=null)watch.Tick();
@@ -221,24 +221,25 @@ public partial class Desk {
             var next=job.After.OpenJournal();
             job.Commit();
             locations=job.After;rec.UseJournal(next);
-            moveCancel.Dispose();moveCancel=null;
-            movePhase="已切换，正在清理原文件…";RefreshStorage();
+            MigrationStage("正在清理已迁移的原文件…");
             int skipped=await Task.Run(()=>job.Finish());
             movePaths=null;plan=null;pathsVisible=page==3 && (qa||win!=null&&win.IsVisible);moveError=skipped!=0;
             moveNotice=skipped==0?"迁移完成，已使用新位置。本次计 1 次。":
                 "已切换到新位置。部分原文件被占用或已变化，仍保留在原位置，请核对。";
         }catch(Exception ex){failure=ex;}
         try{
-            if(failure==null)return;
-            if(job.Committed){
+            if(failure!=null && job.Committed){
                 locations=job.After;rec.UseJournal(locations.OpenJournal());
                 plan=null;movePaths=null;pathsVisible=false;moveError=true;
                 moveNotice="已切换到新位置，请检查原目录是否有未清理的文件。";
-            }else{
+            }else if(failure!=null){
+                MigrationStage("正在恢复原存储位置…");
                 int remaining=await Task.Run(()=>job.Rollback());
                 ShowMoveFailure(failure);
                 if(remaining!=0){moveError=true;moveNotice+=" 部分临时副本未能清理，请检查目标磁盘。";}
             }
+            // Drain already queued clicks while the guard is still in place.
+            await Dispatcher.Yield(DispatcherPriority.Background);
         }finally{timer.Stop();EndMove();}
     }
 }

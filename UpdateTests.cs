@@ -70,7 +70,7 @@ public partial class Desk {
             Assert(win.WindowState==WindowState.Maximized,"lost maximized state on hide");
             RequestReturn(version,page);
             Assert(Environment.GetEnvironmentVariable(ReturnKey)==null,"hidden update would steal focus");
-            if(i==1)tray.ContextMenuStrip.Items[0].PerformClick();
+            if(i==1)tray.ContextMenuStrip.Items["OpenRecorder"].PerformClick();
             else OpenFromTray(tray,EventArgs.Empty);
             WaitForState(()=>win.IsVisible && IsWindowVisible(handle) && win.WindowState==WindowState.Maximized,"reopen maximized");
             Assert(new WindowInteropHelper(win).Handle==handle && win.ShowActivated && page==originalPage,"window replaced or page lost");
@@ -134,6 +134,7 @@ public partial class Desk {
         if(!qa || !OnTestDesktop())throw new Exception("Private desktop unavailable");
         var handle=new WindowInteropHelper(win).Handle;
         var file=FilePathFor("window-controls.txt");
+        CheckMigrationInput();
         CheckCaptionHover(false);
         Assert(HitTestWindow(handle,frame,2,150)==10,"left resize edge unavailable");
         Assert(HitTestWindow(handle,frame,180,2)==12,"top resize edge unavailable");
@@ -327,6 +328,8 @@ public partial class Desk {
         check=realCheck;simulatedStartup=true;update="已更新至 v"+version+"，已重新启动。";
         pathsVisible=true;Snapshot("settings-expanded",1152,960);pathsVisible=false;
         Snapshot("settings-return",1152,810);update="";
+        Snapshot("local-status",1152,690,1,true);
+        Snapshot("local-status-125",1536,824,1.25,true);
         Assert(!autoCheck,"unexpected default poll");
         Navigate(4);Snapshot("changelog",1152,925);
         Snapshot("changelog-small",870,650);

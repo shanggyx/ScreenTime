@@ -40,7 +40,7 @@ public partial class Desk {
     static Grid Pair(UIElement left,UIElement right){var g=Cols(0,-1);Put(g,left,0);Put(g,right,1);return g;}
     static Border Rule(){return new Border{Height=1,Background=C(Line)};}
     static ControlTemplate template;
-    static Button Btn(object text,Action go,string bg="Transparent",string fg=Ink,int height=34,int pad=13,bool outline=false){
+    Button Btn(object text,Action go,string bg="Transparent",string fg=Ink,int height=34,int pad=13,bool outline=false){
         if(template==null){
             var border=new FrameworkElementFactory(typeof(Border));
             border.SetValue(Border.CornerRadiusProperty,new CornerRadius(8));
@@ -58,7 +58,7 @@ public partial class Desk {
         var b=new Button{Template=template,Content=text,Foreground=C(fg),Background=C(bg),FontSize=13.5,Height=height,
            BorderBrush=C(Line),BorderThickness=new Thickness(outline?1:0),Padding=new Thickness(pad,0,pad,0),Cursor=Cursors.Hand,
            HorizontalContentAlignment=H.Center,VerticalContentAlignment=V.Center};
-        b.Click+=delegate{go();};return b;
+        b.Click+=delegate{if(!BlockMigrationInput())go();};return b;
     }
     static FrameworkElement Icon(string d,string col,int size=18){
         return new Viewbox{Width=size,Height=size,Child=new Canvas{Width=24,Height=24,Children={
@@ -109,7 +109,7 @@ public partial class Desk {
         catch{notice="无法保存偏好，请检查数据盘。";}
     }
     void Pause(){
-        if(storageBusy || offline || browsing)return;
+        if(BlockMigrationInput() || storageBusy || offline || browsing)return;
         HidePanel();rec.Paused=!rec.Paused;if(watch!=null)watch.Tick();SaveConfig();Refresh();
     }
     const string RunKey=@"Software\Microsoft\Windows\CurrentVersion\Run";
@@ -121,6 +121,7 @@ public partial class Desk {
         catch{return false;}
     }
     void ToggleStartup(){
+        if(BlockMigrationInput())return;
         if(qa){simulatedStartup=!simulatedStartup;Refresh(false);return;}
         try{
             bool enabled=Startup();
@@ -201,9 +202,12 @@ public partial class Desk {
         }
         var app=new Application{ShutdownMode=ShutdownMode.OnMainWindowClose};
         d.win=d.CreateWindow();
+        app.SessionEnding+=delegate{d.quitting=true;};
+        d.SyncMigration();
         var timer=new DispatcherTimer{Interval=TimeSpan.FromSeconds(1)};
         int n=0;
         timer.Tick+=delegate{
+            if(d.SyncMigration())return;
             if(n%2==0)d.SyncReader();
             d.AutoRefresh(++n);
         };
@@ -223,7 +227,7 @@ public partial class Desk {
         win=CreateWindow();
         if(qa && qaScenario!=null)ObserveFirstDisplay();
         win.Closing+=(o,e)=>{
-            if(quitting)return;
+            if(quitting || e.Cancel)return;
             e.Cancel=true;win.Hide();
             if(pathsVisible || movePaths!=null && !storageBusy){
                 pathsVisible=false;
@@ -234,10 +238,16 @@ public partial class Desk {
         tray=new Forms.NotifyIcon{Text=ProductName,Icon=System.Drawing.Icon.ExtractAssociatedIcon(System.Diagnostics.Process.GetCurrentProcess().MainModule.FileName)};
         tray.DoubleClick+=OpenFromTray;
         var menu=new Forms.ContextMenuStrip();
-        menu.Items.Add("打开拾时",null,OpenFromTray);
-        var pause=menu.Items.Add("暂停记录",null,delegate{Pause();});
-        menu.Opening+=delegate{pause.Text=rec.Paused?"继续记录":"暂停记录";pause.Enabled=!offline&&!storageBusy;};
-        menu.Items.Add("退出拾时",null,delegate{Quit();});tray.ContextMenuStrip=menu;tray.Visible=!qa;
+        menu.Items.Add("打开拾时",null,OpenFromTray).Name="OpenRecorder";
+        var pause=menu.Items.Add("暂停记录",null,delegate{Pause();});pause.Name="PauseRecorder";
+        menu.Items.Add("退出拾时",null,delegate{Quit();}).Name="ExitRecorder";
+        var busy=menu.Items.Add("正在迁移数据，请稍候");busy.Enabled=false;
+        menu.Opening+=delegate{
+            busy.Visible=MigrationLocked;
+            pause.Text=rec.Paused?"继续记录":"暂停记录";
+            pause.Enabled=MigrationLocked || !offline&&!storageBusy;
+        };
+        tray.ContextMenuStrip=menu;tray.Visible=!qa;
         if(!offline && qaScenario==null)watch=new Foreground(rec){Observed=RememberIcon};
         SystemEvents.SessionSwitch+=Session;
         SystemEvents.PowerModeChanged+=Power;
@@ -284,7 +294,7 @@ public partial class Desk {
     void Open(){
         if(quitting)return;
         if(qa && !OnTestDesktop())throw new Exception("Test window requires an isolated desktop");
-        Refresh();
+        if(!BlockMigrationInput())Refresh();
         // Tray, --open and confirmed update returns use the same activation path.
         // A maximized WPF window must have ShowActivated enabled before Show().
         win.ShowActivated=true;
@@ -304,11 +314,11 @@ public partial class Desk {
         if(tray!=null){tray.Visible=false;tray.Dispose();tray=null;}
     }
     void Quit(){
-        if(updating&&!reboot)return;
+        if(BlockMigrationInput() || updating&&!reboot)return;
         if(storageBusy){quitAfterMove=true;CancelMove();return;}
         quitting=true;Stop();Application.Current.Shutdown();
     }
-    void Navigate(int p){HidePanel();page=p;filter=null;limit=80;exported="";Refresh();}
+    void Navigate(int p){if(BlockMigrationInput())return;HidePanel();page=p;filter=null;limit=80;exported="";Refresh();}
     void Refresh(bool reset=true){
         double offset=reset||scroller==null?0:scroller.VerticalOffset;
         if(reset){exported="";notice="";}
@@ -381,6 +391,7 @@ public partial class Desk {
         var box=Box(panel,SidebarFill,0);box.BorderThickness=new Thickness(0,0,1,0);return box;
     }
     void Export(){
+        if(BlockMigrationInput())return;
         try{
             if(storageBusy||offline||File.Exists(storage.Transfer)||!storage.Read().Same(locations))throw new IOException();
             locations.Require(0);

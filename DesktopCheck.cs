@@ -73,6 +73,9 @@ class PrivateDesktopTest {
             }
             VerifyStart("--verify-viewer");
             foreach(string dir in new[]{testpath,Path.Combine(folder,"StatsValidation")}){
+                if(new Version(version)>=new Version("0.1.13") &&
+                    File.ReadAllLines(Path.Combine(dir,"migration-guard.txt")).Length!=(dir==testpath?2:1))
+                    throw new Exception("Missing migration guard checks");
                 int expected=dir==testpath?12:6;
                 if(File.ReadAllLines(Path.Combine(dir,"window-hover.txt")).Length!=expected ||
                     !File.Exists(Path.Combine(dir,"hover-normal.png")) || !File.Exists(Path.Combine(dir,"hover-maximized.png")))

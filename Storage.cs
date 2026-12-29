@@ -218,9 +218,9 @@ internal static class LocalFolders {
             part=Path.Combine(part,name);
             if(!Exists(part))continue;
             if(!Directory.Exists(part))throw new MoveProblem("路径中有同名文件，请更换文件夹。");
-            // The original F:\UserData may be a local compatibility junction.
+            // The default data root may be a local compatibility junction.
             if((File.GetAttributes(part)&FileAttributes.ReparsePoint)!=0){
-                if(!Same(part,@"F:\UserData") || !Same(Path.GetPathRoot(Actual(part)),Path.GetPathRoot(part)))throw Bad();
+                if(!Same(part,StorageDefaults.DataRoot) || !Same(Path.GetPathRoot(Actual(part)),Path.GetPathRoot(part)))throw Bad();
             }else Plain(part);
             part=Actual(part);
             if(new DriveInfo(Path.GetPathRoot(part)).DriveType!=DriveType.Fixed)throw Bad();
@@ -268,7 +268,7 @@ internal static class LocalFolders {
         foreach(string folder in PrivateExclusions()){
             if(Within(path,folder))throw blocked;
             // A share/sync root may have been registered through the legacy junction.
-            const string alias=@"F:\UserData";
+            string alias=StorageDefaults.DataRoot;
             if(Within(folder,alias) && Directory.Exists(alias) &&
                 Within(path,Actual(alias).TrimEnd('\\')+folder.Substring(alias.Length)))throw blocked;
         }
