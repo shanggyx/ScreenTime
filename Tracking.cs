@@ -157,7 +157,7 @@ public class Journal {
         days[day]=new DayCache{SizeA=sizeA,SizeB=sizeB,WriteA=timeA,WriteB=timeB,Spans=merged};
         return merged;
     }
-    IEnumerable<DateTime> Dates(DateTime from,DateTime to){
+    internal IEnumerable<DateTime> Dates(DateTime from,DateTime to){
         if((to-from).TotalDays<35){
             for(var day=from.Date;day<to;day=day.AddDays(1))yield return day;
         }else{

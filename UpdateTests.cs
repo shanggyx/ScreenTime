@@ -27,20 +27,6 @@ public partial class Desk {
         int pos=(((int)pt.X)&65535)|(((int)pt.Y)<<16);
         return SendMessage(handle,0x84,IntPtr.Zero,new IntPtr(pos)).ToInt32();
     }
-    static bool HasCaptionText(DependencyObject node){
-        if(node is TextBlock || node is AccessText)return true;
-        for(int i=0;i<System.Windows.Media.VisualTreeHelper.GetChildrenCount(node);i++)
-            if(HasCaptionText(System.Windows.Media.VisualTreeHelper.GetChild(node,i)))return true;
-        return false;
-    }
-    void CheckFrameLayout(){
-        Assert(!HasCaptionText(captionBar),"caption contains visible text");
-        Assert(captionBar.ActualHeight>=39 && headerBar.ActualHeight>=78,"short title or header");
-        Assert(navItems.Length==5 && navItems.All(b=>b.ActualHeight>=43 && b.ActualWidth>=150),"navigation items clipped");
-        double last=navItems.Last().TranslatePoint(new Point(0,navItems.Last().ActualHeight),frame).Y;
-        Assert(last<statusLabel.TranslatePoint(new Point(),frame).Y,"sidebar overlaps status");
-        if(frame.ActualHeight>=680)Assert(navItems.All(b=>b.ActualHeight>=55),"navigation targets too small");
-    }
     void VerifyCaption(){
         if(!qa || !OnTestDesktop())throw new Exception("Private desktop unavailable");
         var handle=new WindowInteropHelper(win).Handle;
@@ -51,9 +37,9 @@ public partial class Desk {
         Assert(win.WindowStyle==WindowStyle.None && System.Windows.Shell.WindowChrome.GetWindowChrome(win)!=null,"native title bar present");
         CheckFrameLayout();
         Assert(HitTestWindow(handle,captionBar,80,20)==2,"empty area is not draggable");
-        foreach(var button in new[]{minimizeButton,maximizeButton,closeButton})
-            Assert(HitTestWindow(handle,button,24,20)==1,"caption button blocked");
-        File.WriteAllText(FilePathFor("window-title.txt"),"text=empty controls=3 drag=ok version="+version);
+        foreach(var button in new FrameworkElement[]{minimizeButton,maximizeButton,closeButton,bellButton,profileButton,searchHost})
+            Assert(HitTestWindow(handle,button,button.ActualWidth/2,button.ActualHeight/2)==1,"toolbar item blocked");
+        File.WriteAllText(FilePathFor("window-title.txt"),"title=empty toolbar=61 controls=ok version="+version);
     }
     static void WaitForState(Func<bool> ready,string action){
         var loop=new DispatcherFrame();
@@ -138,6 +124,7 @@ public partial class Desk {
             Assert(!win.ShowActivated,"return window took activation");
             Assert(rec.Paused && rec.IdleSeconds==180,"lost preferences");
             Assert(rec.Log.Read(new DateTime(2026,1,1),new DateTime(2026,1,2),null).Sum(s=>s.Seconds)==600,"lost data");
+            TestLiveToolbar();
             CheckWindowControls();
             File.WriteAllText(FilePathFor("visible-ok.txt"),version);
         }

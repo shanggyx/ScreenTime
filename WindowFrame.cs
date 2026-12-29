@@ -13,12 +13,12 @@ using V=System.Windows.VerticalAlignment;
 
 namespace ScreenTime {
 public partial class Desk {
-    const double SidebarWidth=190,TitleBarHeight=40,HeaderHeight=80,ResizeEdge=6;
+    const double SidebarWidth=218,TitleBarHeight=61,HeaderHeight=44,ResizeEdge=6;
     const string SidebarFill="#F5F5F3";
     const string MinGlyph="M1 6H12V7H1Z";
     const string MaxGlyph="M1.5 1.5H11.5V11.5H1.5Z";
     const string RestoreGlyph="M1.5 4.5H8.5V11.5H1.5Z M4.5 4.5V1.5H11.5V8.5H8.5";
-    DockPanel frame;
+    Grid frame;
     Grid captionBar,headerBar;
     Button minimizeButton,maximizeButton,closeButton;
     Button[] navItems;
@@ -26,6 +26,7 @@ public partial class Desk {
 
     static ControlTemplate WindowButtonTemplate(bool close){
         var border=new FrameworkElementFactory(typeof(Border));
+        border.SetValue(Border.CornerRadiusProperty,new CornerRadius(8));
         border.SetValue(Border.BackgroundProperty,new TemplateBindingExtension(Control.BackgroundProperty));
         var body=new FrameworkElementFactory(typeof(ContentPresenter));
         body.SetValue(FrameworkElement.VerticalAlignmentProperty,V.Center);
@@ -34,7 +35,7 @@ public partial class Desk {
         var style=new ControlTemplate(typeof(Button)){VisualTree=border};
         foreach(bool down in new[]{false,true}){
             var state=new Trigger{Property=down?System.Windows.Controls.Primitives.ButtonBase.IsPressedProperty:UIElement.IsMouseOverProperty,Value=true};
-            state.Setters.Add(new Setter(Control.BackgroundProperty,C(close?(down?"#B71520":"#C42B1C"):(down?"#DDDEDF":"#EEEEEF"))));
+            state.Setters.Add(new Setter(Control.BackgroundProperty,C(close?(down?"#C42B1C":"#E45642"):(down?"#DDDEDF":"#E7E7E4"))));
             if(close)state.Setters.Add(new Setter(Control.ForegroundProperty,Brushes.White));
             style.Triggers.Add(state);
         }
@@ -47,7 +48,7 @@ public partial class Desk {
     Button FrameButton(string label,string glyph,Action action,bool close=false){
         var symbol=new Path{Data=Geometry.Parse(glyph),Width=13,Height=13,StrokeThickness=1.08,
             Stretch=Stretch.None,SnapsToDevicePixels=true,IsHitTestVisible=false};
-        var button=new Button{Width=48,Height=TitleBarHeight,Background=Brushes.Transparent,Foreground=C("#313236"),
+        var button=new Button{Width=34,Height=28,Background=Brushes.Transparent,Foreground=C("#565854"),
             Content=symbol,Template=WindowButtonTemplate(close),Focusable=false};
         symbol.SetBinding(Shape.StrokeProperty,new Binding("Foreground"){Source=button});
         if(glyph==MinGlyph){
@@ -64,11 +65,18 @@ public partial class Desk {
         SetControlName(maximizeButton,maximized?"还原":"最大化");
     }
     void BuildFrame(){
-        frame=new DockPanel{UseLayoutRounding=true,Background=Brushes.White,SnapsToDevicePixels=true};
-        captionBar=Cols(SidebarWidth,0,-1);
-        captionBar.Height=TitleBarHeight;captionBar.Background=Brushes.White;
-        // Keep the drag surface empty, including the area directly above the logo.
-        Put(captionBar,new Border{Background=C(SidebarFill),BorderBrush=C(Line),BorderThickness=new Thickness(0,0,1,0)},0);
+        frame=new Grid{UseLayoutRounding=true,Background=Brushes.White,SnapsToDevicePixels=true};
+        TextElementStyle(frame);
+        var shell=new DockPanel();frame.Children.Add(shell);
+        captionBar=Cols(SidebarWidth,0);
+        captionBar.Height=TitleBarHeight;
+        Put(captionBar,Brand(),0);
+        Put(captionBar,Toolbar(),1);
+        DockPanel.SetDock(captionBar,Dock.Top);shell.Children.Add(captionBar);shell.Children.Add(root);
+        InitFlyout();
+        frame.SizeChanged+=delegate{FitToolbar();};
+    }
+    Border WindowControls(){
         var controls=Stack(true);
         minimizeButton=FrameButton("最小化",MinGlyph,()=>SystemCommands.MinimizeWindow(win));
         maximizeButton=FrameButton("最大化",MaxGlyph,()=>{
@@ -77,9 +85,10 @@ public partial class Desk {
         });
         maximizeShape=(Path)maximizeButton.Content;
         closeButton=FrameButton(browsing?"关闭":"关闭到托盘","M1.5 1.5L11.5 11.5 M1.5 11.5L11.5 1.5",()=>SystemCommands.CloseWindow(win),true);
-        controls.Children.Add(minimizeButton);controls.Children.Add(maximizeButton);controls.Children.Add(closeButton);
-        Put(captionBar,controls,2);
-        DockPanel.SetDock(captionBar,Dock.Top);frame.Children.Add(captionBar);frame.Children.Add(root);
+        controls.Children.Add(minimizeButton);controls.Children.Add(Margin(maximizeButton,3,0,3));controls.Children.Add(closeButton);
+        var group=Box(controls,SidebarFill,11,2);group.BorderBrush=C("#EFEFEC");
+        group.VerticalAlignment=V.Center;
+        return group;
     }
     // A borderless maximized window otherwise extends past the monitor's work area.
     [StructLayout(LayoutKind.Sequential)]
@@ -117,7 +126,11 @@ public partial class Desk {
             var source=(HwndSource)PresentationSource.FromVisual(window);
             source.AddHook(ApplyWindowLimits);
         };
-        window.StateChanged+=delegate{SetMaximized(window.WindowState==WindowState.Maximized);};
+        window.StateChanged+=delegate{HidePanel();SetMaximized(window.WindowState==WindowState.Maximized);};
+        window.PreviewKeyDown+=ToolbarKeys;
+        window.PreviewMouseDown+=delegate{if(!flyout.IsMouseOver && !searchHost.IsMouseOver && !bellButton.IsMouseOver && !profileButton.IsMouseOver)HidePanel();};
+        window.Deactivated+=delegate{HidePanel();};
+        window.IsVisibleChanged+=delegate{if(!window.IsVisible)HidePanel();};
         return window;
     }
 }

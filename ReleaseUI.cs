@@ -47,7 +47,7 @@ public partial class Desk {
         CheckUpdate();
     }
     void RedrawVersions(){
-        if(!quitting && page>=3)Refresh(false);
+        if(!quitting){if(page>=3)Refresh(false);else UpdateToolbar();}
     }
     static string UpdateError(Exception ex,bool install){
         if(ex is WebException)return "无法从 GitHub 获取更新，请检查网络后重试。";

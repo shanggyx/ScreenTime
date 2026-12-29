@@ -104,7 +104,7 @@ public partial class Desk {
         catch{notice="无法保存偏好，请检查数据盘。";}
     }
     void Pause(){
-        rec.Paused=!rec.Paused;if(watch!=null)watch.Tick();SaveConfig();Refresh();
+        HidePanel();rec.Paused=!rec.Paused;if(watch!=null)watch.Tick();SaveConfig();Refresh();
     }
     const string RunKey=@"Software\Microsoft\Windows\CurrentVersion\Run";
     bool simulatedStartup;
@@ -254,16 +254,16 @@ public partial class Desk {
         if(tray!=null){tray.Visible=false;tray.Dispose();tray=null;}
     }
     void Quit(){if(updating&&!reboot)return;quitting=true;Stop();Application.Current.Shutdown();}
-    void Navigate(int p){page=p;filter=null;limit=80;exported="";Refresh();}
+    void Navigate(int p){HidePanel();page=p;filter=null;limit=80;exported="";Refresh();}
     void Refresh(bool reset=true){
         double offset=reset||scroller==null?0:scroller.VerticalOffset;
         if(reset){exported="";notice="";}
-        Range();ReadRows();
+        Range();RememberView();ReadRows();
         root.Children.Clear();Put(root,Sidebar(),0);
-        var main=new DockPanel();
-        var head=Box(Header(),White,0,0);head.BorderThickness=new Thickness(0,0,0,1);
+        var main=new DockPanel{Background=C(Bg)};
+        var head=Header();
         DockPanel.SetDock(head,Dock.Top);main.Children.Add(head);
-        var body=Margin(Stack(),28,20,28,26);
+        var body=Stack();bodyPanel=body;FitToolbar();UpdateToolbar();
         if(offline||rec.Fault)body.Children.Add(Margin(Txt("数据盘不可用，已暂停写入。请检查 "+home+" ，将自动重试。",14,Orange),0,0,0,14));
         if(demo)body.Children.Add(Margin(Pair(Txt("示例数据  ·  仅供预览，不写入使用记录",13,Orange),Btn("返回真实统计",()=>{demo=false;range=Period.Day;follow=true;Navigate(0);},Pale,Orange,26,10)),0,0,0,10));
         if(notice!="")body.Children.Add(Margin(Txt(notice,13,Orange),0,0,0,12));
@@ -279,45 +279,52 @@ public partial class Desk {
         if(tray!=null)tray.Text=ProductName+" · "+Status();
     }
     string Status(){return offline||rec.Fault?"存储不可用":browsing?"独立统计窗口":rec.Paused?"记录已暂停":rec.Current==null?"等待活动":"正在记录";}
-    UIElement Sidebar(){
-        var panel=new DockPanel{Margin=new Thickness(14,0,14,18)};
-        var bottom=Stack();bottom.Children.Add(Rule());
-        var status=Stack(true);status.Children.Add(Margin(Box(null,rec.Paused||rec.Fault?"#CAA05B":"#46A67A",5,4,false),3,0,8));
-        ((Border)status.Children[0]).Height=8;
-        statusLabel=Txt(Status(),13,Ink,true);status.Children.Add(statusLabel);
-        bottom.Children.Add(Margin(status,6,17,0,6));
-        bottom.Children.Add(Margin(Txt("仅保存在本机  ·  v"+version,11.5,Muted),9,0,0,14));
-        var pause=Btn(rec.Paused?"继续记录":"暂停记录",Pause,White,Ink,34,10,true);
-        pause.IsEnabled=!offline;if(!browsing)bottom.Children.Add(pause);
-        DockPanel.SetDock(bottom,Dock.Bottom);panel.Children.Add(bottom);
-        var brand=Stack(true);
-        var mark=Box(Icon("M12 2A10 10 0 1 1 11.99 2 M12 6V12L16 14",White,26),Orange,11,6,false);
-        brand.Children.Add(mark);brand.Children.Add(Margin(Txt("拾时",19,Ink,true),8));brand.Children.Add(Margin(Txt("ScreenTime",12,Muted),5,4));
-        brand.VerticalAlignment=V.Center;
-        var brandBand=Box(Margin(brand,6),SidebarFill,0,0,false);
-        brandBand.Height=HeaderHeight;
-        DockPanel.SetDock(brandBand,Dock.Top);panel.Children.Add(brandBand);
-        var top=new Grid{Margin=new Thickness(0,12,0,0)};
-        navItems=new Button[pages.Length];
-        for(int i=0;i<pages.Length;i++){
-            int p=i;bool active=p==page;string col=active?"#C54D1D":"#545559";
-            if(i==3){
-                var rule=Margin(Rule(),5,10,5,17);
-                Grid.SetRow(rule,top.RowDefinitions.Count);
-                top.RowDefinitions.Add(new RowDefinition{Height=new GridLength(28)});
-                top.Children.Add(rule);
-            }
-            var row=Stack(true);row.Children.Add(Icon(icons[i],col,21));row.Children.Add(Margin(Txt(pages[i],15,col,active),12));
-            if(p==4 && available!=""){var dot=Box(null,Orange,4,0,false);dot.Height=dot.Width=7;row.Children.Add(Margin(dot,10));}
-            var b=Btn(row,()=>Navigate(p),active?Pale:"Transparent",col);
-            b.HorizontalContentAlignment=H.Left;b.Height=Double.NaN;
-            System.Windows.Automation.AutomationProperties.SetName(b,pages[i]);
-            Grid.SetRow(b,top.RowDefinitions.Count);
-            top.RowDefinitions.Add(new RowDefinition{Height=new GridLength(1,GridUnitType.Star),MaxHeight=64});
-            navItems[i]=b;
-            top.Children.Add(Margin(b,0,0,0,8));
+    Button NavItem(int i){
+        bool active=i==page;string col=active?Mark:"#56575A";
+        var row=Cols(32,0,-1);
+        var icon=Icon(icons[i],col,19);icon.HorizontalAlignment=H.Left;Put(row,icon,0);
+        Put(row,Txt(pages[i],14,col,active),1);
+        if(i==4){
+            var label=Box(Txt("v"+version,11,available!=""?Mark:"#92928F"),White,4,0);
+            label.Padding=new Thickness(5,1,5,1);label.VerticalAlignment=V.Center;
+            Put(row,label,2);
         }
-        panel.Children.Add(top);var box=Box(panel,SidebarFill,0);box.BorderThickness=new Thickness(0,0,1,0);return box;
+        var button=Btn(row,()=>Navigate(i),active?Tint:"Transparent",col,40,15);
+        button.HorizontalContentAlignment=H.Stretch;
+        System.Windows.Automation.AutomationProperties.SetName(button,pages[i]);
+        navItems[i]=button;return button;
+    }
+    UIElement Sidebar(){
+        var panel=new DockPanel{Margin=new Thickness(15,7,15,20)};
+        navItems=new Button[pages.Length];
+        var top=Stack();
+        var action=Cols(26,0,-1);
+        string glyph=browsing?"M20 10A8 8 0 1 0 19 17 M20 4V10H14":
+            rec.Paused?"M7 4L20 12L7 20Z":"M8 5V19 M16 5V19";
+        var symbol=Icon(glyph,Orange,18);symbol.HorizontalAlignment=H.Left;Put(action,symbol,0);
+        string label=browsing?"刷新统计":rec.Paused?"继续记录":"暂停记录";
+        Put(action,Txt(label,14,Ink),1);
+        Put(action,KeysHint(browsing?"F5":"Ctrl + P"),2);
+        var pause=Btn(action,()=>{if(browsing)Refresh(false);else Pause();},White,Ink,42,10,true);
+        pause.HorizontalContentAlignment=H.Stretch;
+        pause.IsEnabled=browsing||!offline;
+        System.Windows.Automation.AutomationProperties.SetName(pause,label);
+        top.Children.Add(Margin(pause,0,0,0,18));
+        for(int i=0;i<3;i++)top.Children.Add(Margin(NavItem(i),0,2,0,2));
+        DockPanel.SetDock(top,Dock.Top);panel.Children.Add(top);
+        var bottom=Stack();
+        for(int i=3;i<5;i++)bottom.Children.Add(Margin(NavItem(i),0,2,0,2));
+        bottom.Children.Add(Rule());
+        var status=Cols(46,0);
+        var badge=Box(Icon(LocalIcon,rec.Fault||rec.Paused||offline?"#A97627":"#498B70",19),
+            rec.Fault||rec.Paused||offline?"#FFF1DE":"#E3EEE6",10,8,false);
+        badge.Width=badge.Height=36;badge.HorizontalAlignment=H.Left;Put(status,badge,0);
+        var lines=Stack();statusLabel=Strong(Status(),13,Ink);lines.Children.Add(statusLabel);
+        lines.Children.Add(Margin(Txt("仅保存在本机",11.5,Muted),0,3));
+        Put(status,lines,1);bottom.Children.Add(Margin(status,12,17,8));
+        DockPanel.SetDock(bottom,Dock.Bottom);panel.Children.Add(bottom);
+        panel.Children.Add(new Border());
+        var box=Box(panel,SidebarFill,0);box.BorderThickness=new Thickness(0,0,1,0);return box;
     }
     void Export(){
         try{

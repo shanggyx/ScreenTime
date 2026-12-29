@@ -116,6 +116,7 @@ public partial class Desk {
         rec.Paused=false;rec.IdleSeconds=300;rec.Current="test";
         using(var fg=new Foreground(new Recorder(log))){fg.Tick();}
         PeriodTests();
+        TestToolbar();
         range=Period.Day;follow=true;demo=false;
         Snapshot("empty",1152,810);
         demo=true;Snapshot("overview",1152,810);

@@ -58,13 +58,13 @@ class PrivateDesktopTest {
             Thread.Sleep(600);
             VerifyStart("--verify-tray");
             VerifyStart("--verify-viewer");
-            string caption="text=empty controls=3 drag=ok version="+version;
+            string caption="title=empty toolbar=61 controls=ok version="+version;
             if(File.ReadAllText(Path.Combine(testpath,"window-title.txt"))!=caption ||
                 File.ReadAllText(Path.Combine(folder,@"StatsValidation\window-title.txt"))!=caption)
-                throw new Exception("Expected empty title bars with working buttons");
+                throw new Exception("Unexpected title or toolbar layout");
             string[] events=File.ReadAllLines(Path.Combine(testpath,"restart-events.txt"));
             if(!events[events.Length-1].Contains("tray")||!events[events.Length-1].Contains("visible=False"))throw new Exception("tray mode not checked");
-            File.WriteAllText(Path.Combine(testpath,"desktop-ok.txt"),"Isolated desktop passed. Return window visible on Settings. Both title bars empty, drag region and controls verified. Tray startup remained hidden.");
+            File.WriteAllText(Path.Combine(testpath,"desktop-ok.txt"),"Isolated desktop passed. Return window visible on Settings. Both integrated toolbars, drag region and controls verified. Tray startup remained hidden.");
             return 0;
         }catch(Exception ex){
             File.WriteAllText(Path.Combine(testpath,"desktop-error.txt"),ex.ToString());return 1;
