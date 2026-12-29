@@ -39,11 +39,12 @@ public partial class Desk {
         }
         return list;
     }
-    void Snapshot(string name,int w,int h){
+    void Snapshot(string name,int w,int h,double scale=1){
         Refresh();
-        root.Measure(new Size(w,h));root.Arrange(new Rect(0,0,w,h));root.UpdateLayout();
-        var bitmap=new RenderTargetBitmap(w,h,96,96,PixelFormats.Pbgra32);
-        bitmap.Render(root);var png=new PngBitmapEncoder();png.Frames.Add(BitmapFrame.Create(bitmap));
+        frame.Measure(new Size(w,h));frame.Arrange(new Rect(0,0,w,h));frame.UpdateLayout();
+        CheckFrameLayout();
+        var bitmap=new RenderTargetBitmap((int)Math.Round(w*scale),(int)Math.Round(h*scale),96*scale,96*scale,PixelFormats.Pbgra32);
+        bitmap.Render(frame);var png=new PngBitmapEncoder();png.Frames.Add(BitmapFrame.Create(bitmap));
         using(var file=File.Create(Path.Combine(home,name+".png")))png.Save(file);
     }
     static void Assert(bool ok,string msg){if(!ok)throw new Exception(msg);}
@@ -118,6 +119,8 @@ public partial class Desk {
         range=Period.Day;follow=true;demo=false;
         Snapshot("empty",1152,810);
         demo=true;Snapshot("overview",1152,810);
+        Snapshot("overview-minimum",870,570);
+        SetMaximized(true);Snapshot("overview-125",1536,824,1.25);SetMaximized(false);
         Snapshot("compact",865,610);
         clockOverride=new DateTime(2026,12,29,19,38,55);
         range=Period.Live;Snapshot("live",1152,810);

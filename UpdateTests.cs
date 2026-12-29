@@ -21,25 +21,92 @@ public partial class Desk {
             GetUserObjectInformation(GetThreadDesktop(GetCurrentThreadId()),2,name,256,out size) && name.ToString()==expected;
     }
     [DllImport("user32.dll",CharSet=CharSet.Unicode)]static extern int GetWindowText(IntPtr hwnd,StringBuilder value,int count);
+    [DllImport("user32.dll")]static extern IntPtr SendMessage(IntPtr hwnd,int msg,IntPtr wParam,IntPtr lParam);
+    static int HitTestWindow(IntPtr handle,FrameworkElement view,double x,double y){
+        var pt=view.PointToScreen(new Point(x,y));
+        int pos=(((int)pt.X)&65535)|(((int)pt.Y)<<16);
+        return SendMessage(handle,0x84,IntPtr.Zero,new IntPtr(pos)).ToInt32();
+    }
+    static bool HasCaptionText(DependencyObject node){
+        if(node is TextBlock || node is AccessText)return true;
+        for(int i=0;i<System.Windows.Media.VisualTreeHelper.GetChildrenCount(node);i++)
+            if(HasCaptionText(System.Windows.Media.VisualTreeHelper.GetChild(node,i)))return true;
+        return false;
+    }
+    void CheckFrameLayout(){
+        Assert(!HasCaptionText(captionBar),"caption contains visible text");
+        Assert(captionBar.ActualHeight>=39 && headerBar.ActualHeight>=78,"short title or header");
+        Assert(navItems.Length==5 && navItems.All(b=>b.ActualHeight>=43 && b.ActualWidth>=150),"navigation items clipped");
+        double last=navItems.Last().TranslatePoint(new Point(0,navItems.Last().ActualHeight),frame).Y;
+        Assert(last<statusLabel.TranslatePoint(new Point(),frame).Y,"sidebar overlaps status");
+        if(frame.ActualHeight>=680)Assert(navItems.All(b=>b.ActualHeight>=55),"navigation targets too small");
+    }
     void VerifyCaption(){
         if(!qa || !OnTestDesktop())throw new Exception("Private desktop unavailable");
         var handle=new WindowInteropHelper(win).Handle;
         var text=new StringBuilder(256);
-        string expected="拾时 ScreenTime v"+version+(browsing?" · 统计窗口":"");
+        win.UpdateLayout();
         Assert(handle!=IntPtr.Zero && IsWindowVisible(handle) && win.IsVisible,"caption window hidden");
-        Assert(GetWindowText(handle,text,text.Capacity)>0 && text.ToString()==expected && win.Title==expected,"native caption mismatch");
-        File.WriteAllText(FilePathFor("window-title.txt"),text.ToString());
+        Assert(GetWindowText(handle,text,text.Capacity)==0 && text.Length==0 && win.Title=="","unexpected title text");
+        Assert(win.WindowStyle==WindowStyle.None && System.Windows.Shell.WindowChrome.GetWindowChrome(win)!=null,"native title bar present");
+        CheckFrameLayout();
+        Assert(HitTestWindow(handle,captionBar,80,20)==2,"empty area is not draggable");
+        foreach(var button in new[]{minimizeButton,maximizeButton,closeButton})
+            Assert(HitTestWindow(handle,button,24,20)==1,"caption button blocked");
+        File.WriteAllText(FilePathFor("window-title.txt"),"text=empty controls=3 drag=ok version="+version);
+    }
+    static void WaitForState(Func<bool> ready,string action){
+        var loop=new DispatcherFrame();
+        var watch=Stopwatch.StartNew();
+        var t=new DispatcherTimer(DispatcherPriority.Background){Interval=TimeSpan.FromMilliseconds(40)};
+        t.Tick+=delegate{if(ready() || watch.ElapsedMilliseconds>2500)loop.Continue=false;};
+        t.Start();
+        try{Dispatcher.PushFrame(loop);}finally{t.Stop();}
+        Assert(ready(),"window action failed: "+action);
+    }
+    void CheckWindowControls(){
+        if(!qa || !OnTestDesktop())throw new Exception("Private desktop unavailable");
+        var handle=new WindowInteropHelper(win).Handle;
+        var file=FilePathFor("window-controls.txt");
+        Assert(HitTestWindow(handle,frame,2,150)==10,"left resize edge unavailable");
+        Assert(HitTestWindow(handle,frame,180,2)==12,"top resize edge unavailable");
+        maximizeButton.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        WaitForState(()=>win.WindowState==WindowState.Maximized,"maximize");
+        win.UpdateLayout();
+        var work=System.Windows.Forms.Screen.FromHandle(handle).WorkingArea;
+        var a=frame.PointToScreen(new Point(0,0));
+        var b=frame.PointToScreen(new Point(frame.ActualWidth,frame.ActualHeight));
+        File.WriteAllText(file,"Work area "+work+" content "+a+" to "+b+Environment.NewLine);
+        Assert(Math.Abs(a.X-work.Left)<=2 && Math.Abs(a.Y-work.Top)<=2 &&
+            Math.Abs(b.X-work.Right)<=2 && Math.Abs(b.Y-work.Bottom)<=2,"maximized content outside work area");
+        Assert(System.Windows.Automation.AutomationProperties.GetName(maximizeButton)=="还原","wrong restore state");
+        VerifyCaption();
+        maximizeButton.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        WaitForState(()=>win.WindowState==WindowState.Normal,"restore");
+        minimizeButton.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        WaitForState(()=>win.WindowState==WindowState.Minimized,"minimize");
+        win.WindowState=WindowState.Normal;
+        WaitForState(()=>win.WindowState==WindowState.Normal,"restore minimized");
+        bool closed=false;
+        win.Closed+=delegate{closed=true;};
+        closeButton.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        WaitForState(()=>!win.IsVisible,"close");
+        Assert(closed==browsing,"main must hide to tray, viewer must exit");
+        File.AppendAllText(file,"Resize, maximize, restore, minimize, "+
+            (browsing?"close viewer":"close to tray")+" passed.");
     }
     void VerifyViewerCaption(){
         if(!qa || !browsing || !OnTestDesktop())throw new Exception("Private desktop unavailable");
         win=CreateWindow();
+        Refresh();
         win.ShowActivated=false;
         try{
             win.Show();
             var handle=new WindowInteropHelper(win).Handle;
             if(handle!=IntPtr.Zero && !IsWindowVisible(handle))ShowWindow(handle,4);
             VerifyCaption();
-        }finally{win.Close();}
+            CheckWindowControls();
+        }finally{if(win.IsVisible)win.Close();}
     }
     string qaScenario;
     void UpdateRehearsal(){
@@ -71,6 +138,7 @@ public partial class Desk {
             Assert(!win.ShowActivated,"return window took activation");
             Assert(rec.Paused && rec.IdleSeconds==180,"lost preferences");
             Assert(rec.Log.Read(new DateTime(2026,1,1),new DateTime(2026,1,2),null).Sum(s=>s.Seconds)==600,"lost data");
+            CheckWindowControls();
             File.WriteAllText(FilePathFor("visible-ok.txt"),version);
         }
         Quit();
@@ -124,6 +192,8 @@ public partial class Desk {
         available="";update="";checkedAt="";
         Snapshot("settings",1152,810);
         Snapshot("settings-wide",1536,800);
+        Snapshot("settings-minimum",870,570);
+        SetMaximized(true);Snapshot("settings-125",1536,824,1.25);SetMaximized(false);
         var current=Version.Parse(version);
         string next=new Version(current.Major,current.Minor,current.Build+1).ToString();
         string later=new Version(current.Major,current.Minor,current.Build+2).ToString();

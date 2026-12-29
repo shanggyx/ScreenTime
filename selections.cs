@@ -86,15 +86,19 @@ public partial class Desk {
         var tabs=Stack(true);
         if(page<3)for(int i=0;i<ranges.Length;i++){
             Period mode=(Period)i;
-            var b=Btn(ranges[i],()=>SelectPeriod(mode),range==mode?Pale:"Transparent",range==mode?"#C54D1D":Muted,32,14);
+            var b=Btn(ranges[i],()=>SelectPeriod(mode),range==mode?Pale:"Transparent",range==mode?"#C54D1D":Muted,40,14);
+            b.FontSize=14.5;
             if(mode==range)b.FontWeight=FontWeights.Bold;
             if(mode==Period.Live)b.ToolTip="最近 60 秒，每秒刷新";
             if(mode==Period.Hour)b.ToolTip="选择一个自然小时，按分钟统计";
             tabs.Children.Add(b);
         }
-        else if(page==3)tabs.Children.Add(Btn("更新日志  ›",()=>Navigate(4),White,Accent,32,12,true));
-        else tabs.Children.Add(Btn("返回设置",()=>Navigate(3),White,Accent,32,12,true));
-        return Margin(Pair(Txt(pages[page],21,Ink,true),tabs),28,16,28,16);
+        else if(page==3)tabs.Children.Add(Btn("更新日志  ›",()=>Navigate(4),White,Accent,40,15,true));
+        else tabs.Children.Add(Btn("返回设置",()=>Navigate(3),White,Accent,40,15,true));
+        var bar=Pair(Txt(pages[page],22,Ink,true),tabs);
+        bar.Height=HeaderHeight-1;tabs.VerticalAlignment=V.Center;
+        headerBar=bar;
+        return Margin(bar,28,0,28,0);
     }
     FrameworkElement DateBar(){
         customDirty=false;

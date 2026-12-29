@@ -1,4 +1,4 @@
-﻿param([string]$Version="0.1.6",[string]$From="0.1.5",[string]$DataRoot="F:\UserData\ScreenTime")
+﻿param([string]$Version="0.1.7",[string]$From="0.1.6",[string]$DataRoot="F:\UserData\ScreenTime")
 $ErrorActionPreference='Stop'
 $env:TMP=$env:TEMP=Join-Path $DataRoot 'Temp'
 $build=Join-Path $DataRoot Builds

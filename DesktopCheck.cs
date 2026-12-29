@@ -58,13 +58,13 @@ class PrivateDesktopTest {
             Thread.Sleep(600);
             VerifyStart("--verify-tray");
             VerifyStart("--verify-viewer");
-            string caption="拾时 ScreenTime v"+version;
+            string caption="text=empty controls=3 drag=ok version="+version;
             if(File.ReadAllText(Path.Combine(testpath,"window-title.txt"))!=caption ||
-                File.ReadAllText(Path.Combine(folder,@"StatsValidation\window-title.txt"))!=caption+" · 统计窗口")
-                throw new Exception("Windows captions differ from the installed version");
+                File.ReadAllText(Path.Combine(folder,@"StatsValidation\window-title.txt"))!=caption)
+                throw new Exception("Expected empty title bars with working buttons");
             string[] events=File.ReadAllLines(Path.Combine(testpath,"restart-events.txt"));
             if(!events[events.Length-1].Contains("tray")||!events[events.Length-1].Contains("visible=False"))throw new Exception("tray mode not checked");
-            File.WriteAllText(Path.Combine(testpath,"desktop-ok.txt"),"Isolated desktop passed. Return window visible on Settings. Both native captions verified. Tray startup remained hidden.");
+            File.WriteAllText(Path.Combine(testpath,"desktop-ok.txt"),"Isolated desktop passed. Return window visible on Settings. Both title bars empty, drag region and controls verified. Tray startup remained hidden.");
             return 0;
         }catch(Exception ex){
             File.WriteAllText(Path.Combine(testpath,"desktop-error.txt"),ex.ToString());return 1;

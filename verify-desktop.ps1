@@ -1,4 +1,4 @@
-﻿param([switch]$Online,[string]$Version="0.1.6",[string]$From="0.1.5",[string]$DataRoot="F:\UserData\ScreenTime")
+﻿param([switch]$Online,[string]$Version="0.1.7",[string]$From="0.1.6",[string]$DataRoot="F:\UserData\ScreenTime")
 $ErrorActionPreference='Stop'
 $env:TEMP=$env:TMP=Join-Path $DataRoot 'Temp'
 $base=Join-Path $DataRoot "QA\$Version-Desktop-$(Get-Date -Format 'HHmmss')"
@@ -18,6 +18,7 @@ function Invoke-QuietValidation([string]$file,[string]$arguments){
     if($process.ExitCode){
         Write-Output $process.StandardOutput.ReadToEnd()
         Write-Output $process.StandardError.ReadToEnd()
+        if($dir -and (Test-Path "$dir\StatsValidation\viewer-error.txt")){Get-Content "$dir\StatsValidation\viewer-error.txt"}
         if($dir){Get-ChildItem "$dir\Sandbox" -File -Filter '*.txt' | ForEach-Object {Write-Output $_.Name; Get-Content -LiteralPath $_.FullName}}
         throw "Validation failed for $file"
     }
@@ -53,6 +54,7 @@ foreach($kind in $scenarios){
     Get-Content "$dir\Sandbox\restart-events.txt"
     Get-Content "$dir\Sandbox\desktop-ok.txt"
     Get-Content "$dir\Sandbox\window-title.txt","$dir\StatsValidation\window-title.txt"
+    Get-Content "$dir\Sandbox\window-controls.txt","$dir\StatsValidation\window-controls.txt"
     if($Online){
         if((Get-FileHash "$dir\Installed\app.st").Hash -ne (Get-FileHash "$build\$Version\app.st").Hash){throw 'Remote bytes mismatch'}
         Invoke-QuietValidation "$dir\Installed\ScreenTime.exe" '--qa --verify-release'

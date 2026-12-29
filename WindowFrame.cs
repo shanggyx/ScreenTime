@@ -1,0 +1,124 @@
+﻿using System;
+using System.Runtime.InteropServices;
+using System.Windows;
+using System.Windows.Interop;
+using System.Windows.Automation;
+using System.Windows.Controls;
+using System.Windows.Data;
+using System.Windows.Media;
+using System.Windows.Shapes;
+using System.Windows.Shell;
+using H=System.Windows.HorizontalAlignment;
+using V=System.Windows.VerticalAlignment;
+
+namespace ScreenTime {
+public partial class Desk {
+    const double SidebarWidth=190,TitleBarHeight=40,HeaderHeight=80,ResizeEdge=6;
+    const string SidebarFill="#F5F5F3";
+    const string MinGlyph="M1 6H12V7H1Z";
+    const string MaxGlyph="M1.5 1.5H11.5V11.5H1.5Z";
+    const string RestoreGlyph="M1.5 4.5H8.5V11.5H1.5Z M4.5 4.5V1.5H11.5V8.5H8.5";
+    DockPanel frame;
+    Grid captionBar,headerBar;
+    Button minimizeButton,maximizeButton,closeButton;
+    Button[] navItems;
+    Path maximizeShape;
+
+    static ControlTemplate WindowButtonTemplate(bool close){
+        var border=new FrameworkElementFactory(typeof(Border));
+        border.SetValue(Border.BackgroundProperty,new TemplateBindingExtension(Control.BackgroundProperty));
+        var body=new FrameworkElementFactory(typeof(ContentPresenter));
+        body.SetValue(FrameworkElement.VerticalAlignmentProperty,V.Center);
+        body.SetValue(FrameworkElement.HorizontalAlignmentProperty,H.Center);
+        border.AppendChild(body);
+        var style=new ControlTemplate(typeof(Button)){VisualTree=border};
+        foreach(bool down in new[]{false,true}){
+            var state=new Trigger{Property=down?System.Windows.Controls.Primitives.ButtonBase.IsPressedProperty:UIElement.IsMouseOverProperty,Value=true};
+            state.Setters.Add(new Setter(Control.BackgroundProperty,C(close?(down?"#B71520":"#C42B1C"):(down?"#DDDEDF":"#EEEEEF"))));
+            if(close)state.Setters.Add(new Setter(Control.ForegroundProperty,Brushes.White));
+            style.Triggers.Add(state);
+        }
+        return style;
+    }
+    static void SetControlName(Button b,string label){
+        b.ToolTip=label;
+        AutomationProperties.SetName(b,label);
+    }
+    Button FrameButton(string label,string glyph,Action action,bool close=false){
+        var symbol=new Path{Data=Geometry.Parse(glyph),Width=13,Height=13,StrokeThickness=1.08,
+            Stretch=Stretch.None,SnapsToDevicePixels=true,IsHitTestVisible=false};
+        var button=new Button{Width=48,Height=TitleBarHeight,Background=Brushes.Transparent,Foreground=C("#313236"),
+            Content=symbol,Template=WindowButtonTemplate(close),Focusable=false};
+        symbol.SetBinding(Shape.StrokeProperty,new Binding("Foreground"){Source=button});
+        if(glyph==MinGlyph){
+            symbol.StrokeThickness=0;
+            symbol.SetBinding(Shape.FillProperty,new Binding("Foreground"){Source=button});
+        }
+        SetControlName(button,label);
+        button.Click+=delegate{if(win!=null)action();};
+        WindowChrome.SetIsHitTestVisibleInChrome(button,true);
+        return button;
+    }
+    void SetMaximized(bool maximized){
+        maximizeShape.Data=Geometry.Parse(maximized?RestoreGlyph:MaxGlyph);
+        SetControlName(maximizeButton,maximized?"还原":"最大化");
+    }
+    void BuildFrame(){
+        frame=new DockPanel{UseLayoutRounding=true,Background=Brushes.White,SnapsToDevicePixels=true};
+        captionBar=Cols(SidebarWidth,0,-1);
+        captionBar.Height=TitleBarHeight;captionBar.Background=Brushes.White;
+        // Keep the drag surface empty, including the area directly above the logo.
+        Put(captionBar,new Border{Background=C(SidebarFill),BorderBrush=C(Line),BorderThickness=new Thickness(0,0,1,0)},0);
+        var controls=Stack(true);
+        minimizeButton=FrameButton("最小化",MinGlyph,()=>SystemCommands.MinimizeWindow(win));
+        maximizeButton=FrameButton("最大化",MaxGlyph,()=>{
+            if(win.WindowState==WindowState.Maximized)SystemCommands.RestoreWindow(win);
+            else SystemCommands.MaximizeWindow(win);
+        });
+        maximizeShape=(Path)maximizeButton.Content;
+        closeButton=FrameButton(browsing?"关闭":"关闭到托盘","M1.5 1.5L11.5 11.5 M1.5 11.5L11.5 1.5",()=>SystemCommands.CloseWindow(win),true);
+        controls.Children.Add(minimizeButton);controls.Children.Add(maximizeButton);controls.Children.Add(closeButton);
+        Put(captionBar,controls,2);
+        DockPanel.SetDock(captionBar,Dock.Top);frame.Children.Add(captionBar);frame.Children.Add(root);
+    }
+    // A borderless maximized window otherwise extends past the monitor's work area.
+    [StructLayout(LayoutKind.Sequential)]
+    struct WindowLimits {
+        public System.Drawing.Point reserved,maxSize,maxPosition,minTrackSize,maxTrackSize;
+    }
+    IntPtr ApplyWindowLimits(IntPtr hwnd,int message,IntPtr wParam,IntPtr lParam,ref bool handled){
+        const int WM_GETMINMAXINFO=0x24;
+        if(message!=WM_GETMINMAXINFO || lParam==IntPtr.Zero)return IntPtr.Zero;
+        var source=HwndSource.FromHwnd(hwnd);
+        if(source==null || source.CompositionTarget==null || win==null)return IntPtr.Zero;
+        var info=(WindowLimits)Marshal.PtrToStructure(lParam,typeof(WindowLimits));
+        var screen=System.Windows.Forms.Screen.FromHandle(hwnd);
+        var area=screen.WorkingArea;
+        var dpi=source.CompositionTarget.TransformToDevice;
+        info.maxPosition=new System.Drawing.Point(area.Left-screen.Bounds.Left,area.Top-screen.Bounds.Top);
+        info.maxSize=new System.Drawing.Point(area.Width,area.Height);
+        info.minTrackSize=new System.Drawing.Point(Math.Min(area.Width,(int)Math.Ceiling(win.MinWidth*dpi.M11)),
+            Math.Min(area.Height,(int)Math.Ceiling(win.MinHeight*dpi.M22)));
+        Marshal.StructureToPtr(info,lParam,false);
+        handled=true;
+        return IntPtr.Zero;
+    }
+    Window CreateWindow(){
+        var window=new Window{Content=frame,Title=String.Empty,WindowStyle=WindowStyle.None,ResizeMode=ResizeMode.CanResize,
+            Width=Math.Min(1170,SystemParameters.WorkArea.Width),Height=Math.Min(862,SystemParameters.WorkArea.Height),
+            MinWidth=870,MinHeight=570,WindowStartupLocation=WindowStartupLocation.CenterScreen};
+        AutomationProperties.SetName(window,browsing?"拾时统计窗口":"拾时");
+        // WindowChrome lets Windows handle dragging, double-click and resizing.
+        WindowChrome.SetWindowChrome(window,new WindowChrome{
+            CaptionHeight=TitleBarHeight-ResizeEdge,ResizeBorderThickness=new Thickness(ResizeEdge),
+            GlassFrameThickness=new Thickness(0),CornerRadius=new CornerRadius(0),UseAeroCaptionButtons=false
+        });
+        window.SourceInitialized+=delegate{
+            var source=(HwndSource)PresentationSource.FromVisual(window);
+            source.AddHook(ApplyWindowLimits);
+        };
+        window.StateChanged+=delegate{SetMaximized(window.WindowState==WindowState.Maximized);};
+        return window;
+    }
+}
+}

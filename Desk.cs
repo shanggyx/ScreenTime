@@ -142,8 +142,9 @@ public partial class Desk {
     void Init(){
         rec=new Recorder(new Journal(FilePath.Combine(home,"Data")));
         LoadStorage();
-        root=Cols(190,0);root.Background=C(Bg);
+        root=Cols(SidebarWidth,0);root.Background=C(Bg);
         TextElementStyle(root);
+        BuildFrame();
     }
     static void TextElementStyle(Grid g){
         System.Windows.Documents.TextElement.SetFontFamily(g,new FontFamily("Segoe UI, Microsoft YaHei UI"));
@@ -172,12 +173,7 @@ public partial class Desk {
         d.Live(signal,!d.returning && (!args.Contains("--open")||args.Contains("--tray")));return d.reboot;
     }
     bool browsing;
-    // The launcher is reused across upgrades. Use the loaded, signed component's version.
     string ProductName {get{return "拾时 ScreenTime v"+version;}}
-    Window CreateWindow(){
-        return new Window{Content=root,Width=Math.Min(1170,SystemParameters.WorkArea.Width),Height=Math.Min(862,SystemParameters.WorkArea.Height),
-            MinWidth=870,MinHeight=570,Title=ProductName+(browsing?" · 统计窗口":""),WindowStartupLocation=WindowStartupLocation.CenterScreen};
-    }
     public static void Browse(string home,string version,bool test){
         var d=new Desk{home=home,version=version,qa=test,browsing=true};
         d.Init();d.range=Period.Live;
@@ -294,19 +290,34 @@ public partial class Desk {
         var pause=Btn(rec.Paused?"继续记录":"暂停记录",Pause,White,Ink,34,10,true);
         pause.IsEnabled=!offline;if(!browsing)bottom.Children.Add(pause);
         DockPanel.SetDock(bottom,Dock.Bottom);panel.Children.Add(bottom);
-        var top=Stack();var brand=Stack(true);
-        var mark=Box(Icon("M12 2A10 10 0 1 1 11.99 2 M12 6V12L16 14",White,24),Orange,10,5,false);
+        var brand=Stack(true);
+        var mark=Box(Icon("M12 2A10 10 0 1 1 11.99 2 M12 6V12L16 14",White,26),Orange,11,6,false);
         brand.Children.Add(mark);brand.Children.Add(Margin(Txt("拾时",19,Ink,true),8));brand.Children.Add(Margin(Txt("ScreenTime",12,Muted),5,4));
-        top.Children.Add(Margin(brand,6,22,0,34));
+        brand.VerticalAlignment=V.Center;
+        var brandBand=Box(Margin(brand,6),SidebarFill,0,0,false);
+        brandBand.Height=HeaderHeight;
+        DockPanel.SetDock(brandBand,Dock.Top);panel.Children.Add(brandBand);
+        var top=new Grid{Margin=new Thickness(0,12,0,0)};
+        navItems=new Button[pages.Length];
         for(int i=0;i<pages.Length;i++){
             int p=i;bool active=p==page;string col=active?"#C54D1D":"#545559";
-            if(i==3)top.Children.Add(Margin(Rule(),5,18,5,18));
-            var row=Stack(true);row.Children.Add(Icon(icons[i],col,19));row.Children.Add(Margin(Txt(pages[i],14,col,active),12));
+            if(i==3){
+                var rule=Margin(Rule(),5,10,5,17);
+                Grid.SetRow(rule,top.RowDefinitions.Count);
+                top.RowDefinitions.Add(new RowDefinition{Height=new GridLength(28)});
+                top.Children.Add(rule);
+            }
+            var row=Stack(true);row.Children.Add(Icon(icons[i],col,21));row.Children.Add(Margin(Txt(pages[i],15,col,active),12));
             if(p==4 && available!=""){var dot=Box(null,Orange,4,0,false);dot.Height=dot.Width=7;row.Children.Add(Margin(dot,10));}
-            var b=Btn(row,()=>Navigate(p),active?Pale:"Transparent",col,43);b.HorizontalContentAlignment=H.Left;
-            top.Children.Add(Margin(b,0,0,0,4));
+            var b=Btn(row,()=>Navigate(p),active?Pale:"Transparent",col);
+            b.HorizontalContentAlignment=H.Left;b.Height=Double.NaN;
+            System.Windows.Automation.AutomationProperties.SetName(b,pages[i]);
+            Grid.SetRow(b,top.RowDefinitions.Count);
+            top.RowDefinitions.Add(new RowDefinition{Height=new GridLength(1,GridUnitType.Star),MaxHeight=64});
+            navItems[i]=b;
+            top.Children.Add(Margin(b,0,0,0,8));
         }
-        panel.Children.Add(top);var box=Box(panel,"#F5F5F3",0);box.BorderThickness=new Thickness(0,0,1,0);return box;
+        panel.Children.Add(top);var box=Box(panel,SidebarFill,0);box.BorderThickness=new Thickness(0,0,1,0);return box;
     }
     void Export(){
         try{
