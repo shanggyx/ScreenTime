@@ -1,4 +1,4 @@
-﻿param([switch]$RequireIconPair,[string]$Version="0.1.13",[string]$From="0.1.12",[string]$DataRoot=[IO.Path]::Combine('F:\','UserData','ScreenTime'))
+param([switch]$RequireIconPair,[string]$Version="0.1.14",[string]$From="0.1.13",[string]$DataRoot=[IO.Path]::Combine('F:\','UserData','ScreenTime'))
 $ErrorActionPreference='Stop'
 $env:TMP=$env:TEMP=Join-Path $DataRoot 'Temp'
 $build=Join-Path $DataRoot Builds

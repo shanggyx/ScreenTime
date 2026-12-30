@@ -60,14 +60,14 @@ class Builder {
 class StatsWindow {
     [STAThread]static int Main(string[] args){
         string root=AppDomain.CurrentDomain.BaseDirectory;
-        string home=ScreenTime.StorageDefaults.Home;
+        string home=null;
         bool test=args.Contains("--qa");
         try{
             if(test){
                 home=Path.GetFullPath(Path.Combine(root,@"..\StatsValidation"));
                 Directory.CreateDirectory(home);
             }
-            else if(File.Exists(Path.Combine(root,"data.path")))home=File.ReadAllText(Path.Combine(root,"data.path")).Trim();
+            else home=ScreenTime.StorageDefaults.ForHost(root);
             Version ver;
             byte[] payload=Package.Check(File.ReadAllBytes(Path.Combine(root,"app.st")),out ver);
             var entry=Assembly.Load(payload).GetType("ScreenTime.Desk").GetMethod("Browse");
@@ -124,7 +124,7 @@ class Setup {
 class Host {
     static string root=AppDomain.CurrentDomain.BaseDirectory;
     static string app=Path.Combine(root,"app.st");
-    static string home=ScreenTime.StorageDefaults.Home;
+    static string home=null;
     static Version version;
     static string feedRoot=Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),"ScreenTime");
     static string Update(bool apply){
@@ -148,7 +148,7 @@ class Host {
         string id=qa?"ScreenTimeQA"+root.GetHashCode():"ShishiScreenTime";
         bool restart=false;
         try{
-            if(!qa&&File.Exists(Path.Combine(root,"data.path")))home=File.ReadAllText(Path.Combine(root,"data.path")).Trim();
+            if(!qa)home=ScreenTime.StorageDefaults.ForHost(root);
             using(var mutex=new Mutex(false,@"Local\"+id))
             using(var signal=new EventWaitHandle(false,EventResetMode.AutoReset,@"Local\"+id+"Open")){
                 bool own=false;

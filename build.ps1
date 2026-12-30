@@ -1,4 +1,4 @@
-﻿param([string]$Version="0.1.13",[string]$DataRoot=[IO.Path]::Combine('F:\','UserData','ScreenTime'),[string]$StageDir="")
+param([string]$Version="0.1.14",[string]$DataRoot=[IO.Path]::Combine('F:\','UserData','ScreenTime'),[string]$StageDir="")
 $ErrorActionPreference='Stop'
 $src=$PSScriptRoot
 $out=if($StageDir){$StageDir}else{Join-Path $DataRoot "Builds\$Version"}
